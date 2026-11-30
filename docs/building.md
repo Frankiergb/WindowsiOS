@@ -37,6 +37,16 @@ xcrun devicectl device install app --device DEVICE_UDID \
 
 For the optional Mac-side launch and verification scripts, find the device with `xcrun devicectl list devices` and set `WINDOWSIOS_DEVICE_ID` in your shell. Reuse the bundle ID from the signed build. The verification script also accepts `--device` and `--bundle-id`.
 
+## Build an IPA for SideStore
+
+After building the iOS dependencies and emulator library, run:
+
+```sh
+./scripts/build_windowsios_local.sh sidestore
+```
+
+The script writes an unsigned `build/Windows-iOS-<version>-SideStore.ipa`. Install it with SideStore, set up StikDebug and your local VPN, then use **Enable JIT with StikDebug** in Windows iOS. This package omits the ExtensionKit helper that affected SideStore versions skip when rewriting bundle IDs. Whether SideStore grants increased memory depends on the signing profile and SideStore version. [SideStore ExtensionKit issue](https://github.com/SideStore/SideStore/issues/1724) · [SideStore JIT setup](https://docs.sidestore.io/docs/advanced/jit)
+
 ## Prepare a Windows VM
 
 If you already have a compatible Windows iOS machine folder, import it directly. For a new machine, allow time and storage for a multi-gigabyte installer, a 32 GB virtual disk, and temporary files. The provisioner writes to `work/` and recreates `work/windows11.img`. Move any existing image you want to keep before running it.

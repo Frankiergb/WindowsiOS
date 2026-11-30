@@ -22,6 +22,7 @@ typedef struct HvWinVmConfig {
     void *prealloc_ram;       /* Optional pre-allocated Guest RAM (ledger-exempt on iOS) */
     int no_net;
     int enable_sound;
+    int enable_virtual_display;
     int log;
     int stats_interval;
 } HvWinVmConfig;

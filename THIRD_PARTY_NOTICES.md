@@ -10,7 +10,7 @@ Windows iOS carries forward the **GNU General Public License, version 2 or later
 | **Henge / HengeVM** | Levii and contributors developed the ARM64 dynamic translator, software MMU, host entry trampoline, JIT allocator, and WebDAV transport adapted by WindowsiOS. Henge PR #7 informed the iOS JIT integration. GPL-2.0-or-later. [Henge](https://github.com/Leviidev/Henge) · [PR #7](https://github.com/Leviidev/Henge/pull/7) |
 | **Husk** | Levii and contributors developed related ARM64 JIT and on-device integration work. The iOS dependency builder can use Husk’s libslirp build patch. GPL-2.0-or-later. [Husk](https://github.com/Leviidev/Husk) |
 | **LinuxRunner**, **iSH**, and **ios-linuxkit** | Earlier guest bring-up and iOS emulator work acknowledged by WindowsiOS. [LinuxRunner](https://github.com/mxhm11cr/LinuxRunner) · [iSH](https://github.com/ish-app/ish) · [ios-linuxkit](https://github.com/rcarmo/ios-linuxkit) |
-| **Ubuntu iOS** | The related Ubuntu iOS app provided the launcher design reference. |
+| **Ubuntu iOS** | The related Ubuntu iOS app provided the launcher design reference and the GPL-2.0-or-later VirtIO display backend adapted for Windows. |
 | **Vehla Cast** | Closed-source product by Kaila Labs. Its hinge-aware Laptop layout and pinch-to-zoom interaction served as design references. Vehla iOS is a separate project with its own terms. [Vehla](https://vehla.app/) |
 
 ## Developer connection
@@ -35,7 +35,7 @@ The [iOS dependency build](scripts/build_ios_deps.sh) stages these libraries in 
 ## Firmware, drivers, and guest software
 
 - **TianoCore EDK2 ArmVirtQemu** supplies Arm64 UEFI firmware. The provisioner gets it from Homebrew’s QEMU package. The firmware has its own licenses, including BSD-2-Clause-Patent. [Homebrew QEMU firmware notices](docs/licenses/EDK2.txt) · [ArmVirtPkg](https://github.com/tianocore/edk2/tree/master/ArmVirtPkg) · [QEMU](https://www.qemu.org/)
-- **virtio-win**, from Red Hat and contributors, supplies the Windows Arm64 NetKVM network driver used in provisioning. Its source is distributed under the terms in the driver project, and the downloaded driver package carries its own notices. [Driver source](https://github.com/virtio-win/kvm-guest-drivers-windows) · [Driver package downloads](https://github.com/virtio-win/virtio-win-pkg-scripts#downloads)
+- **virtio-win**, from Red Hat and contributors, supplies the Windows Arm64 NetKVM network driver used in provisioning and the optional VirtIO GPU display driver. Its source is distributed under the terms in the driver project, and the downloaded driver package carries its own notices. [Driver source](https://github.com/virtio-win/kvm-guest-drivers-windows) · [Driver package downloads](https://github.com/virtio-win/virtio-win-pkg-scripts#downloads)
 - **wimlib** supplies the tools the Mac provisioner uses to read and prepare Windows installer images. [wimlib](https://wimlib.net/)
 - **Microsoft Windows 11 Arm64** is supplied by users under Microsoft’s license terms. Microsoft Edge, the Windows desktop, and related Microsoft branding appear in the documentation screenshots. Google Antigravity, shown in legacy upstream screenshots, is provided separately by Google under its own terms. [Microsoft Windows Arm64 download](https://www.microsoft.com/en-us/software-download/windows11arm64)
 

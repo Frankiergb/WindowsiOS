@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct LocalHomeView: View {
     @ObservedObject var vm: VMViewModel
     @ObservedObject private var pairing = LocalDevicePairing.shared
+    @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
     @State private var showingWindows = false
     @State private var showingDownloadLink = false
     @State private var downloadLink = ""
@@ -108,6 +109,18 @@ struct LocalHomeView: View {
 
             if !vm.isImportingLocalMachine && !vm.localMachineStatus.isEmpty {
                 Text(vm.localMachineStatus).font(.footnote).foregroundStyle(.secondary)
+            }
+
+            if !vm.needsLocalMachine && !vm.isImportingLocalMachine {
+                Toggle(isOn: $virtualDisplay) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("VirtIO Display")
+                        Text("Requires the Windows Arm64 display driver.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(vm.isVMRunning || vm.isUnpacking)
             }
         }
         .padding(22)

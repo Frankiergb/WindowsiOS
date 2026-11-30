@@ -72,6 +72,7 @@ typedef struct HvWinVirt {
     HvPl061 *gpio;
     HvFwCfg *fw_cfg;
     HvFbDisplay *fb;
+    HvVirtio *gpu;
     HvPcie *pcie;
     HvVirtioNet *net;
     HvNvme *nvme0;
@@ -87,7 +88,8 @@ typedef struct HvWinVirt {
 uint8_t *hv_alloc_no_footprint(uint64_t size);
 int hv_winvirt_create(HvWinVirt *b, HvMachine *m, HvCpu *cpu, int ncpus, uint64_t ram_size,
                       void *prealloc_ram, const char *code_fd_path, const char *vars_fd_path,
-                      HvDisk *disk0, HvDisk *disk1, const uint8_t mac[6], int enable_sound);
+                      HvDisk *disk0, HvDisk *disk1, const uint8_t mac[6], int enable_sound,
+                      int enable_virtual_display);
 void hv_winvirt_reset_cpu(HvWinVirt *b);
 void hv_winvirt_power_button(HvWinVirt *b);
 

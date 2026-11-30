@@ -7,8 +7,11 @@ struct WindowsGuestView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("windows.session.fillsDisplay") private var fillsDisplay = true
     @AppStorage("windows.session.showsLaptopKeyboard") private var showsKeyboard = true
+    @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
     @State private var showsControls = true
     @State private var zoomResetRequest = 0
+    @State private var displayCommandTask: Task<Void, Never>?
+    @State private var displayDriverSetupError: String?
 
     var body: some View {
         GeometryReader { geo in
@@ -83,7 +86,27 @@ struct WindowsGuestView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .onDisappear { vm.systemKeyboardVisible = false }
+        .onDisappear {
+            vm.systemKeyboardVisible = false
+            displayCommandTask?.cancel()
+        }
+        .overlay(alignment: .top) {
+            if displayCommandTask != nil {
+                ProgressView("Updating Windows display…")
+                    .padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top)
+                    .allowsHitTesting(false)
+            }
+        }
+        .alert("Display Driver Setup", isPresented: Binding(
+            get: { displayDriverSetupError != nil },
+            set: { if !$0 { displayDriverSetupError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(displayDriverSetupError ?? "")
+        }
         .sheet(item: $vm.activeSafariURL) { item in
             SafariSheet(url: item.url).ignoresSafeArea()
         }
@@ -190,6 +213,14 @@ struct WindowsGuestView: View {
             Toggle("Trackpad on Display", isOn: $vm.trackpadMode)
             Button("iOS Keyboard", systemImage: "keyboard") { vm.systemKeyboardVisible.toggle() }
             Button("Ctrl Alt Del", systemImage: "keyboard") { WinIOSBridge.shared.sendCtrlAltDel() }
+            if virtualDisplay {
+                Button("Install Display Driver", systemImage: "display", action: installDisplayDriver)
+                    .disabled(!vm.usbKeyboardReady || displayCommandTask != nil)
+                Button("Use VirtIO Display Only", systemImage: "display") {
+                    sendDisplayCommand("DisplaySwitch.exe /internal")
+                }
+                .disabled(!vm.usbKeyboardReady || displayCommandTask != nil)
+            }
             Menu("Windows Shortcuts", systemImage: "square.grid.2x2") {
                 Button("Start Menu", action: WinIOSBridge.shared.sendWindowsKey)
                 Button("Edge", action: vm.launchGuestEdgeBrowser)
@@ -242,5 +273,79 @@ struct WindowsGuestView: View {
 
     private func shortcut(_ key: UInt8) {
         WinIOSBridge.shared.sendKeyCombo(withModifiers: [0xe0], key: key)
+    }
+
+    private func installDisplayDriver() {
+        let driverFolder = URL.documentsDirectory.appending(path: "Shared/VirtioDisplay", directoryHint: .isDirectory)
+        let driverFiles = ["viogpudo.inf", "viogpudo.cat", "viogpudo.sys"]
+        guard driverFiles.allSatisfy({
+            FileManager.default.isReadableFile(atPath: driverFolder.appending(path: $0).path)
+        }) else {
+            displayDriverSetupError = "Copy the Windows 11 Arm64 VirtIO driver files into Shared/VirtioDisplay in Files, then try again."
+            return
+        }
+
+        let script = #"""
+        @echo off
+        setlocal
+        set "driver_dir=%TEMP%\VirtioDisplay"
+        mkdir "%driver_dir%" 2>nul
+        for %%F in (viogpudo.inf viogpudo.cat viogpudo.sys) do (
+            curl.exe -fsS "http://10.0.2.4/VirtioDisplay/%%F" -o "%driver_dir%\%%F"
+            if errorlevel 1 exit /b 1
+        )
+        pnputil /add-driver "%driver_dir%\viogpudo.inf" /install
+        if errorlevel 1 exit /b %errorlevel%
+        timeout /t 4 /nobreak >nul
+        DisplaySwitch.exe /internal
+        """#
+        do {
+            let setupURL = driverFolder.appending(path: "WindowsiOS-Setup.cmd")
+            let contents = script.replacingOccurrences(of: "\n", with: "\r\n") + "\r\n"
+            try contents.write(to: setupURL, atomically: true, encoding: .utf8)
+        } catch {
+            displayDriverSetupError = error.localizedDescription
+            return
+        }
+
+        sendDisplayCommand(
+            #"cmd.exe /k curl.exe -fsS http://10.0.2.4/VirtioDisplay/WindowsiOS-Setup.cmd -o "%TEMP%\VirtioDisplaySetup.cmd" && call "%TEMP%\VirtioDisplaySetup.cmd""#,
+            asAdministrator: true
+        )
+    }
+
+    private func sendDisplayCommand(_ command: String, asAdministrator: Bool = false) {
+        vm.systemKeyboardVisible = false
+        displayCommandTask = Task { @MainActor in
+            defer { displayCommandTask = nil }
+            let bridge = WinIOSBridge.shared
+            do {
+                // Let the session menu dismiss before opening the Windows Run dialog.
+                try await Task.sleep(for: .milliseconds(400))
+                guard bridge.isVMRunning else { return }
+                bridge.sendKeyCombo(withModifiers: [0xe3], key: 0x15) // Win+R
+                try await Task.sleep(for: .seconds(2))
+                guard bridge.isVMRunning else { return }
+                bridge.sendKeyCombo(withModifiers: [0xe0], key: 0x04) // Ctrl+A
+                try await Task.sleep(for: .milliseconds(150))
+                for character in command {
+                    guard bridge.isVMRunning, let (usage, shift) = MetalCanvasUIView.asciiToHID(character) else { return }
+                    if shift {
+                        bridge.sendKeyCombo(withModifiers: [0xe1], key: usage)
+                    } else {
+                        bridge.tapKeyHid(usage)
+                    }
+                    try await Task.sleep(for: .milliseconds(90))
+                }
+                guard bridge.isVMRunning else { return }
+                if asAdministrator {
+                    bridge.sendKeyCombo(withModifiers: [0xe0, 0xe1], key: 0x28) // Ctrl+Shift+Enter
+                } else {
+                    bridge.tapKeyHid(0x28)
+                }
+            } catch {
+                return
+            }
+        }
     }
 }

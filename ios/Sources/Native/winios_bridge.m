@@ -409,6 +409,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     NSString *codePath = [dir stringByAppendingPathComponent:@"code.fd"];
     NSString *varsPath = [dir stringByAppendingPathComponent:@"vars.fd"];
     NSString *diskPath = [dir stringByAppendingPathComponent:@"windows11.img"];
+    BOOL virtualDisplay = [[NSUserDefaults standardUserDefaults] boolForKey:@"windows.vm.virtualDisplay"];
 
     _configuredRamMB = ramMB;
     _configuredCPUs = 4;
@@ -428,6 +429,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         .prealloc_ram = preallocRam,
         .no_net = 0,
         .enable_sound = 1,
+        .enable_virtual_display = virtualDisplay,
         .log = 0,
         .stats_interval = 0,
     };

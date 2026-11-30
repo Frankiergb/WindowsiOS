@@ -126,7 +126,8 @@ int hv_winvm_display_size(uint32_t *w, uint32_t *h) {
     if (!fb) return -1;
     const uint8_t *px = NULL;
     uint32_t fw = 0, fh = 0, st = 0;
-    if (hv_fb_display_get_frame(fb, &px, &fw, &fh, &st) != 0) return -1;
+    if (hv_fb_display_lock_frame(fb, &px, &fw, &fh, &st, NULL) != 0) return -1;
+    hv_fb_display_unlock_frame(fb);
     if (w) *w = fw;
     if (h) *h = fh;
     return 0;
@@ -185,7 +186,7 @@ int hv_winvm_create(const HvWinVmConfig *c, char *err, size_t errlen) {
     uint64_t ram_bytes = (c->ram_mb ? c->ram_mb : 4096ULL) << 20;
     static const uint8_t mac[6] = {0x02, 0x57, 0x49, 0x4e, 0x00, 0x01};
     if (hv_winvirt_create(&board, &m, cpus, ncpus, ram_bytes, c->prealloc_ram, c->code_fd, c->vars_fd,
-                          d0_ptr, d1_ptr, mac, c->enable_sound) != 0) {
+                          d0_ptr, d1_ptr, mac, c->enable_sound, c->enable_virtual_display) != 0) {
         return fail(err, errlen, "Cannot create virtual ARM64 Windows board (insufficient RAM or missing firmware).");
     }
     hv_winvirt_reset_cpu(&board);
@@ -292,13 +293,18 @@ int hv_winvm_run_cpu0(void) {
                 pthread_mutex_unlock(&board.gic->mu);
             }
             hv_gicv3_its_reset(board.its);
+            if (board.gpu) hv_virtio_reset(board.gpu);
             hv_pcie_reset(board.pcie);
             if (board.flash1) {
                 board.flash1->cmd = 0xff;
                 board.flash1->wcycle = 0;
                 board.flash1->status = 0x80;
             }
-            if (board.fb) board.fb->active = 0;
+            if (board.fb) {
+                pthread_mutex_lock(&board.fb->mu);
+                board.fb->active = 0;
+                pthread_mutex_unlock(&board.fb->mu);
+            }
             hv_winvirt_reset_cpu(&board);
             m.flush_pending = 1;
             spawn_secondaries();
@@ -313,6 +319,7 @@ static void *cpu0_thread(void *unused) {
     int r = hv_winvm_run_cpu0();
     atomic_store(&stop_requested, 1);
     join_secondaries();
+    if (board.gpu) hv_virtio_reset(board.gpu);
     if (exit_cb) exit_cb(r);
     return NULL;
 }

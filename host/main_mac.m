@@ -493,6 +493,7 @@ static void usage(const char *prog) {
             "  --cmd-file <path>         Tail input commands from file\n"
             "  --no-net                  Disable SLIRP networking\n"
             "  --sound                   Enable VirtIO sound output\n"
+            "  --virtual-display         Enable the VirtIO display adapter\n"
             "  --stats <sec>             Print JIT statistics every N seconds\n"
             "  --log <level>             Log level (default: 0)\n",
             prog);
@@ -514,6 +515,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--headless")) { headless = 1; continue; }
         if (!strcmp(argv[i], "--no-net"))   { cfg.no_net = 1; continue; }
         if (!strcmp(argv[i], "--sound"))    { cfg.enable_sound = 1; continue; }
+        if (!strcmp(argv[i], "--virtual-display")) { cfg.enable_virtual_display = 1; continue; }
         if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) usage(argv[0]);
         if (i + 1 >= argc) usage(argv[0]);
 

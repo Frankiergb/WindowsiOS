@@ -81,6 +81,16 @@ python3 scripts/make_windows_machine_manifest.py work > work/windows11-machine.j
 
 Serve the JSON and the three files together. The JSON records filenames, byte counts, and SHA-256 checksums. Paste the manifest URL into **Download Windows**, or set `WINDOWSIOS_MACHINE_MANIFEST_URL` to that HTTPS URL when building the app. Keep the app open during transfer. It can reuse verified files on a retry.
 
+## Change the Windows display resolution
+
+The firmware display is used for boot and recovery. Windows can change resolutions after it loads the VirtIO display driver.
+
+1. From the virtio-win ISO, copy `viogpudo.inf`, `viogpudo.cat`, and `viogpudo.sys` from `viogpudo/w11/ARM64` to a folder named `VirtioDisplay` inside **On My iPad → Windows iOS → Shared**. [virtio-win downloads](https://github.com/virtio-win/virtio-win-pkg-scripts#downloads)
+2. Shut down Windows. Enable **VirtIO Display** in the Windows iOS launcher, then start Windows.
+3. Once you reach the Windows desktop, open the app’s **⋯** menu and select **Install Display Driver**. The app sends the setup command to Windows. Choose **Yes** at the Windows administrator prompt and wait for the driver to install.
+4. The installer switches Windows to the VirtIO display. If Windows is still extending across both displays, open the app’s **⋯** menu and choose **Use VirtIO Display Only**. Windows remembers this at the next boot when **VirtIO Display** stays enabled.
+5. In Windows, open **Settings → System → Display**. Under **Scale & layout → Display resolution**, choose a resolution and select **Keep changes**. On a 4:3 iPad, start with **1280 × 960** or **1920 × 1440**. Shut down and turn **VirtIO Display** off to return to the firmware display.
+
 ## Run the VM on macOS
 
 ```sh
@@ -89,3 +99,5 @@ Serve the JSON and the three files together. The JSON records filenames, byte co
 ```
 
 The guest boots through EDK2 into a virtual Arm platform with UEFI, ACPI, NVMe, USB input, HD Audio, and VirtIO networking over libslirp. The `core/` directory contains the ARM64 translator and software MMU, `devices/` contains the virtual hardware, and `host/` ties them together. The iOS launcher, pairing flow, and extensions live in `ios/OnDevice/`. The original WindowsiOS documentation has the detailed architecture and PCIe map. [Upstream technical documentation](https://github.com/ammaarreshi/WindowsiOS#system-architecture)
+
+Pass `--virtual-display` to add the VirtIO display adapter to the macOS runner.

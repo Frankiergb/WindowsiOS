@@ -46,6 +46,7 @@ static NSString *const kFbShaderSource =
     dispatch_source_t timer;
     _Atomic(uint64_t) framesPresented;
     uint64_t lastHash;
+    BOOL lastFrameWasScanout;
     CGSize lastDrawableSize;
     BOOL lastFillsDisplay;
 }
@@ -126,7 +127,7 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
     @autoreleasepool {
         const uint8_t *px = NULL;
         uint32_t w = 0, h = 0, stride = 0;
-        if (hv_fb_display_get_frame(fb, &px, &w, &h, &stride) != 0) return;
+        uint64_t generation = 0;
 
         os_unfair_lock_lock(&lock);
         CAMetalLayer *curLayer = layer;
@@ -141,10 +142,16 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
             return;
         }
 
-        uint64_t hval = quick_frame_hash(px, w, h, stride);
+        if (hv_fb_display_lock_frame(fb, &px, &w, &h, &stride, &generation) != 0) {
+            os_unfair_lock_unlock(&lock);
+            return;
+        }
+        uint64_t hval = generation ? generation : quick_frame_hash(px, w, h, stride);
         BOOL fillsDisplay = [curLayer.contentsGravity isEqualToString:kCAGravityResize];
         BOOL sizeChanged = !CGSizeEqualToSize(dsize, lastDrawableSize);
-        if (hval == lastHash && !sizeChanged && fillsDisplay == lastFillsDisplay && texW == w && texH == h) {
+        if (hval == lastHash && lastFrameWasScanout == (generation != 0) &&
+            !sizeChanged && fillsDisplay == lastFillsDisplay && texW == w && texH == h) {
+            hv_fb_display_unlock_frame(fb);
             os_unfair_lock_unlock(&lock);
             return;
         }
@@ -164,6 +171,7 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
                    mipmapLevel:0
                      withBytes:px
                    bytesPerRow:stride];
+        hv_fb_display_unlock_frame(fb);
 
         id<CAMetalDrawable> drawable = [curLayer nextDrawable];
         if (!drawable) {
@@ -199,6 +207,7 @@ static uint64_t quick_frame_hash(const uint8_t *px, uint32_t w, uint32_t h, uint
         [cb commit];
 
         lastHash = hval;
+        lastFrameWasScanout = generation != 0;
         lastDrawableSize = dsize;
         lastFillsDisplay = fillsDisplay;
         atomic_fetch_add_explicit(&framesPresented, 1, memory_order_relaxed);
@@ -236,13 +245,14 @@ int hv_fb_save_png(HvFbDisplay *fb, const char *path) {
     if (!fb || !path) return -1;
     const uint8_t *px = NULL;
     uint32_t w = 0, h = 0, stride = 0;
-    if (hv_fb_display_get_frame(fb, &px, &w, &h, &stride) != 0) return -1;
+    if (hv_fb_display_lock_frame(fb, &px, &w, &h, &stride, NULL) != 0) return -1;
 
     @autoreleasepool {
         size_t total = (size_t)stride * h;
         uint8_t *copy = malloc(total);
+        if (copy) memcpy(copy, px, total);
+        hv_fb_display_unlock_frame(fb);
         if (!copy) return -1;
-        memcpy(copy, px, total);
         /* Ensure alpha byte is 0xff (XRGB8888 leaves X=0x00) */
         for (uint32_t y = 0; y < h; y++) {
             uint8_t *row = copy + (size_t)y * stride;

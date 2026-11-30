@@ -1,0 +1,17 @@
+name: WindowsiOS
+include: app-base.yml
+targets:
+  WindowsiOS:
+    templates: [WindowsiOSApp]
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Windows 11
+    entitlements:
+      path: WindowsiOS.entitlements
+      properties:
+        get-task-allow: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kc.ibuhs.windowsios
+        PRODUCT_NAME: WindowsiOS

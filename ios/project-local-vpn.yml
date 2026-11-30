@@ -1,0 +1,44 @@
+name: WindowsiOSLocalVPN
+include: project-local.yml
+
+targets:
+  WindowsiOSLocal:
+    entitlements:
+      path: OnDevice/App/LocalVPN.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WINDOWSIOS_ON_DEVICE WINDOWSIOS_EMBEDDED_VPN
+    dependencies:
+      - target: WindowsiOSLocalTunnel
+        embed: true
+      - sdk: NetworkExtension.framework
+
+  WindowsiOSLocalTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: OnDevice/Tunnel
+        excludes: [Info.plist, "*.entitlements"]
+    info:
+      path: OnDevice/Tunnel/Info.plist
+      properties:
+        CFBundleDisplayName: WindowsiOS Local Tunnel
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+    entitlements:
+      path: OnDevice/Tunnel/Tunnel.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WINDOWSIOS_LOCAL_BUNDLE_ID).Tunnel
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - sdk: NetworkExtension.framework

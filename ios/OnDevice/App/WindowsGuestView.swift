@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import SwiftUI
+import UIKit
+
+struct WindowsGuestView: View {
+    @ObservedObject var vm: VMViewModel
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("windows.session.fillsDisplay") private var fillsDisplay = true
+    @AppStorage("windows.session.showsLaptopKeyboard") private var showsKeyboard = true
+    @State private var showsControls = true
+    @State private var zoomResetRequest = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let safe = geo.safeAreaInsets
+            let width = geo.size.width + safe.leading + safe.trailing
+            let height = geo.size.height + safe.top + safe.bottom
+            let landscape = width > height
+            let laptop = vm.postureMode == .laptop ||
+                (vm.postureMode == .auto && vm.hingeStatusRaw == 2 && !landscape)
+            let keyboardHeight = Self.keyboardHeight(for: geo.size.width)
+            let lowerHeight = laptop ? panelHeight(
+                height: height, landscape: landscape, keyboardHeight: keyboardHeight, bottomInset: safe.bottom
+            ) : 0
+            let displayHeight = height - safe.top - (landscape ? 0 : lowerHeight)
+
+            ZStack(alignment: .topLeading) {
+                Color.black
+                MetalDisplayView(
+                    trackpadMode: laptop ? .constant(false) : $vm.trackpadMode,
+                    rightClickArmed: $vm.rightClickArmed,
+                    keyboardVisible: $vm.systemKeyboardVisible,
+                    fillsDisplay: fillsDisplay,
+                    zoomResetRequest: zoomResetRequest,
+                    framebufferSize: CGSize(width: Int(vm.fbWidth), height: Int(vm.fbHeight)),
+                    onThreeFingerTap: { showsControls.toggle() }
+                )
+                .frame(width: geo.size.width, height: max(1, displayHeight))
+                .offset(x: safe.leading, y: safe.top)
+                .accessibilityLabel("Windows display")
+
+                if laptop {
+                    laptopPanel(
+                        height: lowerHeight, keyboardHeight: keyboardHeight, safe: safe, overlaysDisplay: landscape
+                    )
+                    .frame(width: width, height: lowerHeight)
+                    .offset(y: height - lowerHeight)
+                } else {
+                    Group {
+                        if showsControls {
+                            HStack(spacing: 10) {
+                                Button {
+                                    showsKeyboard = true
+                                    vm.postureMode = .laptop
+                                } label: {
+                                    controlIcon("keyboard", label: "Open Windows keyboard")
+                                }
+                                controlsMenu
+                            }
+                        } else {
+                            Button { showsControls = true } label: {
+                                controlIcon("ellipsis", label: "Show Windows controls")
+                            }
+                            .opacity(0.52)
+                        }
+                    }
+                    .padding(.trailing, max(safe.trailing, 12) + 4)
+                    .padding(.bottom, max(safe.bottom, 12) + 8)
+                    .frame(width: width, height: height, alignment: .bottomTrailing)
+                }
+
+                HingeSensorView { status, angle in
+                    vm.updateHinge(statusRaw: status, angleDegrees: angle, viewportSize: CGSize(width: width, height: height))
+                }
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+            }
+            .frame(width: width, height: height)
+            .offset(x: -safe.leading, y: -safe.top)
+        }
+        .background { Color.black.ignoresSafeArea() }
+        .ignoresSafeArea(.keyboard)
+        .preferredColorScheme(.dark)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .onDisappear { vm.systemKeyboardVisible = false }
+        .sheet(item: $vm.activeSafariURL) { item in
+            SafariSheet(url: item.url).ignoresSafeArea()
+        }
+    }
+
+    private static func keyboardHeight(for width: CGFloat) -> CGFloat {
+        let row = min(max(width / 14.5 * 1.35, 24), 42)
+        return (row * 5.68 + 25).rounded()
+    }
+
+    private func panelHeight(height: CGFloat, landscape: Bool, keyboardHeight: CGFloat, bottomInset: CGFloat) -> CGFloat {
+        if landscape { return min((height * 0.62).rounded(), 270) }
+        let half = (height / 2).rounded()
+        if vm.hingeStatusRaw == 2 { return half }
+        return min(half, keyboardHeight + 176 + bottomInset)
+    }
+
+    private func laptopPanel(height: CGFloat, keyboardHeight: CGFloat, safe: EdgeInsets, overlaysDisplay: Bool) -> some View {
+        let bottom = max(safe.bottom, 10)
+        let available = max(1, height - 52 - bottom)
+        let trackpadHeight: CGFloat = overlaysDisplay ? 0 : 82
+        let keys = min(keyboardHeight, max(1, available - trackpadHeight))
+        return VStack(spacing: 8) {
+            shortcutBar(overlaysDisplay: overlaysDisplay)
+                .frame(height: 34)
+
+            if showsKeyboard {
+                LaptopDeckView(vm: vm, keyboardPanelOnly: true, switchPanel: { showsKeyboard = false })
+                    .frame(height: keys)
+            }
+            if !showsKeyboard || !overlaysDisplay {
+                HStack(spacing: 10) {
+                    VStack(spacing: 6) {
+                        Button(action: WinIOSBridge.shared.sendWindowsKey) {
+                            controlIcon("square.grid.2x2", label: "Windows Start")
+                        }
+                        Button { PointerController.shared.clickAtCurrent(buttonMask: 2) } label: {
+                            controlIcon("cursorarrow.click.2", label: "Right click")
+                        }
+                    }
+                    TrackpadGlassRepresentable(
+                        isTouching: .constant(false), cornerClickState: .constant(0)
+                    )
+                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
+                    .accessibilityLabel("Windows trackpad")
+                    VStack(spacing: 6) {
+                        Menu {
+                            Button("Copy") { shortcut(0x06) }
+                            Button("Paste") { shortcut(0x19) }
+                        } label: {
+                            controlIcon("clipboard", label: "Windows clipboard")
+                        }
+                        controlsMenu
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.top, 10)
+        .padding(.leading, max(safe.leading, 10))
+        .padding(.trailing, max(safe.trailing, 10))
+        .padding(.bottom, bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .background(Color(white: 0.11).opacity(overlaysDisplay ? 0.92 : 1))
+    }
+
+    private func shortcutBar(overlaysDisplay: Bool) -> some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    shortcutButton("Esc", action: WinIOSBridge.shared.sendEscape)
+                    shortcutButton("Tab") { WinIOSBridge.shared.tapKeyHid(0x2b) }
+                    shortcutButton("Alt Tab", action: WinIOSBridge.shared.sendAltTab)
+                    shortcutButton("Undo", symbol: "arrow.uturn.backward") { shortcut(0x1d) }
+                    shortcutButton("Redo", symbol: "arrow.uturn.forward") { shortcut(0x1c) }
+                }
+            }
+            .scrollIndicators(.hidden)
+            shortcutButton(showsKeyboard ? "Show Trackpad" : "Show Keyboard",
+                           symbol: showsKeyboard ? "rectangle.and.hand.point.up.left" : "keyboard") {
+                showsKeyboard.toggle()
+            }
+            if showsKeyboard && overlaysDisplay { controlsMenu }
+            shortcutButton("Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
+                vm.postureMode = .fullScreen
+                showsControls = true
+            }
+        }
+    }
+
+    private var controlsMenu: some View {
+        Menu {
+            Picker("Layout", selection: $vm.postureMode) {
+                Text("Automatic").tag(PostureMode.auto)
+                Text("Full Screen").tag(PostureMode.fullScreen)
+                Text("Laptop").tag(PostureMode.laptop)
+            }
+            Toggle("Fill Screen", isOn: $fillsDisplay)
+            Button("Reset Zoom", systemImage: "minus.magnifyingglass") { zoomResetRequest += 1 }
+            Toggle("Trackpad on Display", isOn: $vm.trackpadMode)
+            Button("iOS Keyboard", systemImage: "keyboard") { vm.systemKeyboardVisible.toggle() }
+            Button("Ctrl Alt Del", systemImage: "keyboard") { WinIOSBridge.shared.sendCtrlAltDel() }
+            Menu("Windows Shortcuts", systemImage: "square.grid.2x2") {
+                Button("Start Menu", action: WinIOSBridge.shared.sendWindowsKey)
+                Button("Edge", action: vm.launchGuestEdgeBrowser)
+                Button("Paint", action: vm.launchGuestPaint)
+                Button("Antigravity", action: vm.launchGuestAntigravity)
+                Toggle("Open Guest Links in Safari", isOn: Binding(
+                    get: { vm.useSafariForOAuth },
+                    set: { enabled in if enabled != vm.useSafariForOAuth { vm.toggleOAuthBrowserMode() } }
+                ))
+            }
+            Divider()
+            Button("Hide Controls", systemImage: "rectangle.dashed") {
+                vm.postureMode = .fullScreen
+                showsControls = false
+            }
+            Button("Windows Power Button", systemImage: "power") { WinIOSBridge.shared.pressPowerButton() }
+            Button("Back to Windows iOS", systemImage: "chevron.backward") {
+                WinIOSBridge.shared.flushDisks()
+                dismiss()
+            }
+        } label: {
+            controlIcon("ellipsis", label: "Windows session options")
+        }
+        .menuStyle(.borderlessButton)
+    }
+
+    private func controlIcon(_ symbol: String, label: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 40, height: 40)
+            .background(.black.opacity(0.64), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.12)))
+            .accessibilityLabel(label)
+    }
+
+    private func shortcutButton(_ label: String, symbol: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Group {
+                if let symbol { Image(systemName: symbol) }
+                else { Text(label) }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 9)
+            .frame(minWidth: 31, minHeight: 34)
+            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func shortcut(_ key: UInt8) {
+        WinIOSBridge.shared.sendKeyCombo(withModifiers: [0xe0], key: key)
+    }
+}

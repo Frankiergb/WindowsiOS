@@ -118,7 +118,7 @@ final class LocalPairingListener: @unchecked Sendable {
                 throw Self.socketError()
             }
 
-            // The system's Settings app connects from this iPhone's own address.
+            // The system's Settings app connects from this device's own address.
             if let local = Self.localAddress(fd), peer.sin_addr.s_addr == local.sin_addr.s_addr {
                 return fd
             }

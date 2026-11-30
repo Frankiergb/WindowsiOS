@@ -144,8 +144,8 @@ struct LocalHomeView: View {
 
             VStack(spacing: 0) {
                 if #available(iOS 27.0, *) {
-                    connectionRow("iphone.gen3", vm.hasLocalPairingFile ? "Pair Again" : "Pair This iPhone",
-                                  subtitle: "Approve in iOS Developer Mode", action: vm.pairThisIPhone)
+                    connectionRow("iphone.gen3", vm.hasLocalPairingFile ? "Pair Again" : "Pair This Device",
+                                  subtitle: "Approve in Developer Mode", action: vm.pairThisDevice)
                         .disabled(pairing.isRunning || vm.localJITTask != nil || vm.isVMRunning)
                     rowDivider
                 }

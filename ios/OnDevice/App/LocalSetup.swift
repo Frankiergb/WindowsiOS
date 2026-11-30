@@ -36,7 +36,7 @@ extension VMViewModel {
         do {
             let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size > 0, size <= 1_048_576 else {
-                throw SetupError.message("Choose this iPhone’s pairing file.")
+                throw SetupError.message("Choose this device’s pairing record.")
             }
             let data = try Data(contentsOf: source)
             _ = try PropertyListSerialization.propertyList(from: data, format: nil)
@@ -47,7 +47,7 @@ extension VMViewModel {
         }
     }
 
-    func pairThisIPhone() {
+    func pairThisDevice() {
         localSetupStatus = ""
         LocalDevicePairing.shared.start { data in
             try self.storeLocalPairing(data)
@@ -72,7 +72,11 @@ extension VMViewModel {
         guard !bridge.isJITLive, localJITTask == nil, !LocalDevicePairing.shared.isRunning else { return }
         LocalDevicePairing.shared.clearStatus()
         guard hasLocalPairingFile else {
-            localSetupStatus = "Import this iPhone’s pairing file to enable JIT."
+            if #available(iOS 27.0, *), !bridge.isDebuggerAttached {
+                pairThisDevice()
+            } else {
+                localSetupStatus = "Import this device’s pairing record to enable JIT."
+            }
             return
         }
         didTryLocalJIT = true

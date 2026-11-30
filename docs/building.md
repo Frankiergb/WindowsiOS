@@ -59,7 +59,7 @@ If you already have a compatible Windows iOS machine folder, import it directly.
 
    Proceed once the SHA-256 check reports `OK`.
 
-4. Build the runner if needed, then provision Windows. Review the unattended account and sign-in settings in the provisioner before use. [Provisioning script](../scripts/provision_windows_arm64.py)
+4. Build the runner if needed, then provision Windows. Fresh images use the local **Windows User** account (`WindowsUser`) with automatic sign-in. Review the unattended sign-in settings before provisioning. [Provisioning script](../scripts/provision_windows_arm64.py)
 
    ```sh
    make -j8 all

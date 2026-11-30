@@ -6,6 +6,7 @@ struct LocalHomeView: View {
     @ObservedObject var vm: VMViewModel
     @ObservedObject private var pairing = LocalDevicePairing.shared
     @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
+    @AppStorage("windows.session.showsStats") private var showSessionStats = false
     @State private var showingWindows = false
     @State private var showingDownloadLink = false
     @State private var downloadLink = ""
@@ -19,6 +20,10 @@ struct LocalHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     machineCard
+                    Toggle(isOn: $showSessionStats) {
+                        Label("Show RAM and Thermal Status", systemImage: "gauge.with.dots.needle.33percent")
+                    }
+                    .padding(.horizontal, 4)
                     developerConnection
                 }
                 .frame(maxWidth: 610)

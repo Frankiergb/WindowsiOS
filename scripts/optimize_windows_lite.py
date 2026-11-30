@@ -344,16 +344,21 @@ echo [2/5] Removed !REMOVED_COUNT! provisioned consumer Appx packages! >> "%LOGF
 echo [3/5] Applying offline SYSTEM and SOFTWARE hive optimizations via opt_hive_arm64.exe... >> "%LOGFILE%"
 reg load HKLM\OFFSYS "%WINDRV%\Windows\System32\config\SYSTEM" >> "%LOGFILE%" 2>&1
 reg load HKLM\OFFSOFT "%WINDRV%\Windows\System32\config\SOFTWARE" >> "%LOGFILE%" 2>&1
+set "PROFILE_NAME=WindowsUser"
+for /f "tokens=2,*" %%A in ('reg query "HKLM\OFFSOFT\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultUserName 2^>nul') do (
+    if /i "%%A"=="REG_SZ" set "PROFILE_NAME=%%B"
+)
 X:\Windows\System32\opt_hive_arm64.exe >> "%LOGFILE%" 2>&1
 reg import X:\Windows\System32\opt_soft.reg >> "%LOGFILE%" 2>&1
 reg unload HKLM\OFFSOFT >> "%LOGFILE%" 2>&1
 reg unload HKLM\OFFSYS >> "%LOGFILE%" 2>&1
 
-echo [4/5] Applying zero-blur instant-UI settings to Shubi and Default user hives... >> "%LOGFILE%"
-if exist "%WINDRV%\Users\Shubi\NTUSER.DAT" (
-    reg load HKLM\OFFUSR "%WINDRV%\Users\Shubi\NTUSER.DAT" >> "%LOGFILE%" 2>&1
-    reg import X:\Windows\System32\opt_usr.reg >> "%LOGFILE%" 2>&1
-    reg unload HKLM\OFFUSR >> "%LOGFILE%" 2>&1
+echo [4/5] Applying zero-blur instant-UI settings to the automatic sign-in and Default user hives... >> "%LOGFILE%"
+if exist "%WINDRV%\Users\%PROFILE_NAME%\NTUSER.DAT" (
+    reg load HKLM\OFFUSR "%WINDRV%\Users\%PROFILE_NAME%\NTUSER.DAT" >> "%LOGFILE%" 2>&1 && (
+        reg import X:\Windows\System32\opt_usr.reg >> "%LOGFILE%" 2>&1
+        reg unload HKLM\OFFUSR >> "%LOGFILE%" 2>&1
+    )
 )
 if exist "%WINDRV%\Users\Default\NTUSER.DAT" (
     reg load HKLM\OFFDEF "%WINDRV%\Users\Default\NTUSER.DAT" >> "%LOGFILE%" 2>&1

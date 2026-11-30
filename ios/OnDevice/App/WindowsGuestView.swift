@@ -7,6 +7,7 @@ struct WindowsGuestView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("windows.session.fillsDisplay") private var fillsDisplay = true
     @AppStorage("windows.session.showsLaptopKeyboard") private var showsKeyboard = true
+    @AppStorage("windows.session.showsStats") private var showSessionStats = false
     @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
     @State private var showsControls = true
     @State private var zoomResetRequest = 0
@@ -39,6 +40,13 @@ struct WindowsGuestView: View {
                     onThreeFingerTap: { showsControls.toggle() }
                 )
                 .frame(width: geo.size.width, height: max(1, displayHeight))
+                .overlay(alignment: .topTrailing) {
+                    if showSessionStats && vm.isVMRunning && displayCommandTask == nil {
+                        SessionStatsBadge()
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                    }
+                }
                 .offset(x: safe.leading, y: safe.top)
                 .accessibilityLabel("Windows display")
 
@@ -209,6 +217,7 @@ struct WindowsGuestView: View {
                 Text("Laptop").tag(PostureMode.laptop)
             }
             Toggle("Fill Screen", isOn: $fillsDisplay)
+            Toggle("Show RAM and Thermal Status", isOn: $showSessionStats)
             Button("Reset Zoom", systemImage: "minus.magnifyingglass") { zoomResetRequest += 1 }
             Toggle("Trackpad on Display", isOn: $vm.trackpadMode)
             Button("iOS Keyboard", systemImage: "keyboard") { vm.systemKeyboardVisible.toggle() }
@@ -346,6 +355,39 @@ struct WindowsGuestView: View {
             } catch {
                 return
             }
+        }
+    }
+}
+
+private struct SessionStatsBadge: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            let bytes = WinIOSBridge.shared.appMemoryFootprintBytes
+            let memory = bytes == 0 ? "Unavailable" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
+            HStack(spacing: 10) {
+                Label("App RAM \(memory)", systemImage: "memorychip")
+                Label(thermalDescription, systemImage: "thermometer.medium")
+            }
+            .font(.caption2.weight(.medium).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.82), in: Capsule())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("session.stats")
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var thermalDescription: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "Thermal Normal"
+        case .fair: "Thermal Fair"
+        case .serious: "Thermal Serious"
+        case .critical: "Thermal Critical"
+        @unknown default: "Thermal Unknown"
         }
     }
 }

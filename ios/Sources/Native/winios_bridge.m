@@ -8,6 +8,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
+#include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <os/lock.h>
 #include <sys/stat.h>
@@ -229,6 +230,13 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (uint64_t)availableMemoryMB {
     return (uint64_t)(winios_available_memory_bytes() >> 20);
+}
+
+- (uint64_t)appMemoryFootprintBytes {
+    task_vm_info_data_t info = {0};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
+    return result == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT ? info.phys_footprint : 0;
 }
 
 - (BOOL)usbKeyboardReady {

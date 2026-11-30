@@ -139,10 +139,10 @@ PANTHER_UNATTEND_XML = r"""<?xml version="1.0" encoding="utf-8"?>
               <Value></Value>
               <PlainText>true</PlainText>
             </Password>
-            <Description>Shubi</Description>
-            <DisplayName>Shubi</DisplayName>
+            <Description>Windows User</Description>
+            <DisplayName>Windows User</DisplayName>
             <Group>Administrators</Group>
-            <Name>Shubi</Name>
+            <Name>WindowsUser</Name>
           </LocalAccount>
         </LocalAccounts>
       </UserAccounts>
@@ -152,7 +152,7 @@ PANTHER_UNATTEND_XML = r"""<?xml version="1.0" encoding="utf-8"?>
           <PlainText>true</PlainText>
         </Password>
         <Enabled>true</Enabled>
-        <Username>Shubi</Username>
+        <Username>WindowsUser</Username>
       </AutoLogon>
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
@@ -319,7 +319,7 @@ def main():
     run_winvm_phase("phase1_dism", ["--disk1", str(INST_IMG)], WORK / "prov_phase1.png", max_minutes=40)
     shutil.copyfile(VARS_FD, WORK / "vars_post_dism.fd")
 
-    # Phase 2: Boot installed Windows 11 Pro ARM64 -> specialize -> reboot -> oobeSystem -> AutoLogon Shubi -> clean shutdown
+    # Phase 2: Boot installed Windows -> specialize -> reboot -> oobeSystem -> automatic sign-in -> clean shutdown
     run_winvm_phase("phase2_oobe", [], WORK / "prov_phase2.png", max_minutes=60)
     shutil.copyfile(VARS_FD, WORK / "vars_clean.fd")
     print("SUCCESS: Windows 11 Pro ARM64 provisioned and cleanly shut down!", flush=True)

@@ -192,6 +192,7 @@ int hv_winvm_create(const HvWinVmConfig *c, char *err, size_t errlen) {
     hv_winvirt_reset_cpu(&board);
 
     share_on = 0;
+    hv_net_set_share_socket(NULL);
     if (c->share_dir && *c->share_dir && c->share_sock && *c->share_sock) {
         if (hv_share_start(c->share_dir, c->share_sock, NULL) == 0) {
             hv_net_set_share_socket(c->share_sock);
@@ -319,6 +320,10 @@ static void *cpu0_thread(void *unused) {
     int r = hv_winvm_run_cpu0();
     atomic_store(&stop_requested, 1);
     join_secondaries();
+    if (net_on) {
+        hv_net_detach();
+        net_on = 0;
+    }
     if (board.gpu) hv_virtio_reset(board.gpu);
     if (exit_cb) exit_cb(r);
     return NULL;

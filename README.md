@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
+  <a href="https://discord.gg/Y5zKSrMETU">Join Discord</a> ·
   <a href="docs/building.md">Build from source</a> ·
   <a href="#credits">Credits</a> ·
   <a href="SECURITY.md">Security</a> ·
@@ -40,7 +41,8 @@ Both screenshots are from a physical iPhone Duo.
 - **Pair on-device.** iOS and iPadOS 27 or later support pairing in Developer Mode. On version 26, import a pairing record for that device.
 - **Use Windows full-screen or in Laptop mode.** Automatic layout uses the half-open hinge in portrait on iPhone Duo. You can also select either layout manually from the session menu.
 - **Zoom into the desktop.** Pinch up to 4×, swipe to pan in direct-touch mode, and use two fingers to scroll inside Windows. **Reset Zoom** restores the starting view.
-- **Change the Windows resolution.** Enable the optional VirtIO display and install its Windows Arm64 driver. [Display setup](docs/building.md#change-the-windows-display-resolution)
+- **Change the Windows resolution.** Enable **VirtIO Display**, then use **Install Display Driver** from the Windows session menu. Choose a resolution in Windows Display settings. [Display setup](docs/building.md#change-the-windows-display-resolution)
+- **Monitor RAM and thermals.** Turn on **Show RAM and Thermal Status** from the launcher or the Windows session menu to see app memory usage and the device’s thermal status.
 
 ## Getting started
 

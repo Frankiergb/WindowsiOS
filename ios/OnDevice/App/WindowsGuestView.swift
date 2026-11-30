@@ -300,7 +300,7 @@ struct WindowsGuestView: View {
         set "driver_dir=%TEMP%\VirtioDisplay"
         mkdir "%driver_dir%" 2>nul
         for %%F in (viogpudo.inf viogpudo.cat viogpudo.sys) do (
-            curl.exe -fsS "http://10.0.2.4/VirtioDisplay/%%F" -o "%driver_dir%\%%F"
+            curl.exe -fsS --noproxy 10.0.2.4 --connect-timeout 4 --max-time 12 --retry 2 --retry-all-errors "http://10.0.2.4/VirtioDisplay/%%F" -o "%driver_dir%\%%F"
             if errorlevel 1 exit /b 1
         )
         pnputil /add-driver "%driver_dir%\viogpudo.inf" /install
@@ -318,7 +318,7 @@ struct WindowsGuestView: View {
         }
 
         sendDisplayCommand(
-            #"cmd.exe /k curl.exe -fsS http://10.0.2.4/VirtioDisplay/WindowsiOS-Setup.cmd -o "%TEMP%\VirtioDisplaySetup.cmd" && call "%TEMP%\VirtioDisplaySetup.cmd""#,
+            #"cmd.exe /k curl.exe -fsS --noproxy 10.0.2.4 --connect-timeout 4 --max-time 12 --retry 2 --retry-all-errors http://10.0.2.4/VirtioDisplay/WindowsiOS-Setup.cmd -o "%TEMP%\VirtioDisplaySetup.cmd" && call "%TEMP%\VirtioDisplaySetup.cmd""#,
             asAdministrator: true
         )
     }

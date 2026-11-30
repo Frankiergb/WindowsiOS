@@ -963,7 +963,13 @@ int hv_share_start(const char *folder, const char *socket_path, const char *agen
     }
     chmod(socket_path, 0600);
     pthread_t t;
-    pthread_create(&t, NULL, listener, (void *)(intptr_t)server);
+    int error = pthread_create(&t, NULL, listener, (void *)(intptr_t)server);
+    if (error) {
+        close(server);
+        unlink(socket_path);
+        fprintf(stderr, "hengevm: share: cannot start listener: %s\n", strerror(error));
+        return -1;
+    }
     pthread_detach(t);
     started = 1;
     return 0;

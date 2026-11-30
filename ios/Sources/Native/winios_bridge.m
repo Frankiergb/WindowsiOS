@@ -411,8 +411,8 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     [[NSFileManager defaultManager] createDirectoryAtPath:sharedDir withIntermediateDirectories:YES attributes:nil error:nil];
     /* Keep AF_UNIX sun_path well under Darwin's 104-byte limit (~82 bytes vs 106 bytes) */
     NSString *rawTmp = [NSTemporaryDirectory() stringByReplacingOccurrencesOfString:@"/private/var/" withString:@"/var/"];
+    /* The shared-folder listener owns this socket and survives guest shutdown. */
     NSString *shareSock = [rawTmp stringByAppendingPathComponent:@"s"];
-    unlink(shareSock.fileSystemRepresentation);
 
     NSString *codePath = [dir stringByAppendingPathComponent:@"code.fd"];
     NSString *varsPath = [dir stringByAppendingPathComponent:@"vars.fd"];

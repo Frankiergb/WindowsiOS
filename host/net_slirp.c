@@ -17,6 +17,8 @@
 #include <poll.h>
 #include <pthread.h>
 #include <libslirp.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,8 +52,11 @@ typedef struct Timer {
 static Slirp *slirp;
 static HvVirtioNet *net;
 static HvMachine *machine;
-static Queue to_guest, to_host;
-static int wake_pipe[2];
+static Queue to_guest = {.mu = PTHREAD_MUTEX_INITIALIZER};
+static Queue to_host = {.mu = PTHREAD_MUTEX_INITIALIZER};
+static int wake_pipe[2] = {-1, -1};
+static pthread_t worker;
+static atomic_bool stopping;
 static Timer timers[MAX_TIMERS];
 static struct pollfd pfds[MAX_POLL];
 static int npfd;
@@ -167,11 +172,11 @@ void hv_net_add_hostfwd(int host_port, int guest_port) {
         if (pending_fwds[i].host_port == host_port) dup = 1;
     if (!dup && npending_fwds < 32)
         pending_fwds[npending_fwds++] = (FwdReq){host_port, guest_port};
-    pthread_mutex_unlock(&fwd_mu);
-    if (wake_pipe[1] > 0) {
+    if (wake_pipe[1] >= 0) {
         char c = 0;
         (void)!write(wake_pipe[1], &c, 1);
     }
+    pthread_mutex_unlock(&fwd_mu);
 }
 
 void hv_net_set_share_socket(const char *path) {
@@ -313,7 +318,7 @@ static const SlirpCb callbacks = {
 
 static void *net_thread(void *unused) {
     (void)unused;
-    for (;;) {
+    while (!atomic_load(&stopping)) {
         uint32_t timeout = 1000;
         int64_t now = now_ms();
         for (int i = 0; i < MAX_TIMERS; i++)
@@ -326,6 +331,7 @@ static void *net_thread(void *unused) {
         pfds[npfd++] = (struct pollfd){wake_pipe[0], POLLIN, 0};
         slirp_pollfds_fill_socket(slirp, &timeout, add_poll, NULL);
         int r = poll(pfds, (nfds_t)npfd, (int)timeout);
+        if (atomic_load(&stopping)) break;
         if (pfds[0].revents & POLLIN) {
             char buf[64];
             while (read(wake_pipe[0], buf, sizeof buf) > 0) {}
@@ -399,13 +405,45 @@ void hv_net_poll(void) {
     }
 }
 
+static void close_wake_pipe(void) {
+    pthread_mutex_lock(&fwd_mu);
+    close(wake_pipe[0]);
+    close(wake_pipe[1]);
+    wake_pipe[0] = wake_pipe[1] = -1;
+    npending_fwds = 0;
+    pthread_mutex_unlock(&fwd_mu);
+}
+
+static void clear_queue(Queue *q) {
+    while (q->head != q->tail) free(q->f[q->head++ % QUEUE].data);
+    q->head = q->tail = 0;
+}
+
+void hv_net_detach(void) {
+    if (!slirp) return;
+    atomic_store(&stopping, true);
+    notify(NULL);
+    pthread_join(worker, NULL);
+    slirp_cleanup(slirp);
+    slirp = NULL;
+    close_wake_pipe();
+    clear_queue(&to_guest);
+    clear_queue(&to_host);
+    memset(timers, 0, sizeof timers);
+    nactive_fwds = 0;
+    net->transmit = NULL;
+    net = NULL;
+}
+
 int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
+    int fds[2];
+    if (slirp || pipe(fds) != 0) return -1;
+    fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    fcntl(fds[1], F_SETFL, O_NONBLOCK);
+    pthread_mutex_lock(&fwd_mu);
+    memcpy(wake_pipe, fds, sizeof wake_pipe);
+    pthread_mutex_unlock(&fwd_mu);
     machine = m;
-    pthread_mutex_init(&to_guest.mu, NULL);
-    pthread_mutex_init(&to_host.mu, NULL);
-    if (pipe(wake_pipe) != 0) return -1;
-    fcntl(wake_pipe[0], F_SETFL, O_NONBLOCK);
-    fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK);
     SlirpConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.version = 6; /* below 6 it calls the old register_poll_fd, which we leave unset */
@@ -419,7 +457,10 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
     cfg.if_mtu = 1500;
     cfg.if_mru = 1500;
     slirp = slirp_new(&cfg, &callbacks, NULL);
-    if (!slirp) return -1;
+    if (!slirp) {
+        close_wake_pipe();
+        return -1;
+    }
     if (getenv("HV_NET_FWD")) { /* debugging: "hostport:guestport", from this Mac's loopback into the guest */
         int hp, gp;
         struct in_addr h, g;
@@ -434,9 +475,14 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
         inet_pton(AF_INET, HV_SHARE_ADDR, &addr);
         if (slirp_add_unix(slirp, share_socket, &addr, 80) != 0) fprintf(stderr, "hengevm: net: no route to the shared folder\n");
     }
+    atomic_store(&stopping, false);
+    if (pthread_create(&worker, NULL, net_thread, NULL) != 0) {
+        slirp_cleanup(slirp);
+        slirp = NULL;
+        close_wake_pipe();
+        return -1;
+    }
     net = n;
     n->transmit = transmit;
-    pthread_t t;
-    pthread_create(&t, NULL, net_thread, NULL);
     return 0;
 }

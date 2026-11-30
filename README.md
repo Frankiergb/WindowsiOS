@@ -15,6 +15,7 @@
   <a href="#getting-started">Getting started</a> ·
   <a href="docs/building.md">Build from source</a> ·
   <a href="#credits">Credits</a> ·
+  <a href="SECURITY.md">Security</a> ·
   <a href="#license">License</a>
 </p>
 
@@ -59,7 +60,7 @@ Supply your own Windows installer and prepare the VM on a Mac, or import a compa
 | --- | --- |
 | **WindowsiOS** by Ammaar Reshi and contributors | The Windows Arm64 VM, virtual hardware, provisioning tools, and original iOS app. [Upstream WindowsiOS](https://github.com/ammaarreshi/WindowsiOS) |
 | **Henge / HengeVM** and **Husk** by Levii and contributors | The ARM64 translator, software MMU, iOS JIT work, and dependency build patterns used by upstream WindowsiOS. [Henge](https://github.com/Leviidev/Henge) · [Henge PR #7](https://github.com/Leviidev/Henge/pull/7) · [Husk](https://github.com/Leviidev/Husk) |
-| **Ubuntu iOS** and **Vehla Cast** | Ubuntu iOS informed the launcher. Vehla Cast by Kaila Labs informed Laptop mode and pinch-to-zoom behavior. [Vehla](https://vehla.app/) |
+| **Ubuntu iOS** and **Vehla Cast** | Ubuntu iOS informed the launcher. Vehla Cast is a closed-source product by Kaila Labs and served as a design reference for Laptop mode and pinch-to-zoom. [Vehla](https://vehla.app/) |
 | **StikDebug**, **StikJIT**, and **idevice** | StikDebug informed the on-device workflow. The app uses the StikJIT 2.0.1 framework and Jackson Coxson’s idevice library for developer connectivity and pairing. [StikDebug](https://github.com/StikDebug/StikDebug) · [StikJIT 2.0.1](https://github.com/StikDebug/StikJIT/releases/tag/2.0.1) · [idevice](https://github.com/jkcoxson/idevice) |
 | **LocalDevVPN / StosVPN** by the SideStore Team, Stossy11, Magesh K, and contributors | Windows iOS uses code from LocalDevVPN for the embedded packet tunnel. The external VPN build connects through LocalDevVPN. [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN) · [Source fork](https://github.com/seomin0610/LocalDevVPN) · [StosVPN License](ios/OnDevice/Tunnel/LocalDevVPN-LICENSE.txt) |
 | **LinuxRunner**, **iSH**, and **ios-linuxkit** | Earlier Linux-on-iOS work credited by upstream WindowsiOS. [LinuxRunner](https://github.com/mxhm11cr/LinuxRunner) · [iSH](https://github.com/ish-app/ish) · [ios-linuxkit](https://github.com/rcarmo/ios-linuxkit) |

@@ -11,7 +11,7 @@ Windows iOS carries forward the **GNU General Public License, version 2 or later
 | **Husk** | Levii and contributors developed related ARM64 JIT and on-device integration work. The iOS dependency builder can use Husk’s libslirp build patch. GPL-2.0-or-later. [Husk](https://github.com/Leviidev/Husk) |
 | **LinuxRunner**, **iSH**, and **ios-linuxkit** | Earlier guest bring-up and iOS emulator work acknowledged by WindowsiOS. [LinuxRunner](https://github.com/mxhm11cr/LinuxRunner) · [iSH](https://github.com/ish-app/ish) · [ios-linuxkit](https://github.com/rcarmo/ios-linuxkit) |
 | **Ubuntu iOS** | The related Ubuntu iOS app provided the launcher design reference. |
-| **Vehla Cast** | Cast by Kaila Labs provided design references for the hinge-aware Laptop layout and pinch-to-zoom interaction. [Vehla](https://vehla.app/) |
+| **Vehla Cast** | Closed-source product by Kaila Labs. Its hinge-aware Laptop layout and pinch-to-zoom interaction served as design references. Vehla iOS is a separate project with its own terms. [Vehla](https://vehla.app/) |
 
 ## Developer connection
 

@@ -18,6 +18,11 @@ case "$mode" in
         ;;
 esac
 
+if [[ -z "${WINDOWSIOS_LOCAL_TEAM:-}" ]]; then
+    echo "Set WINDOWSIOS_LOCAL_TEAM to your Apple Developer team ID before building." >&2
+    exit 2
+fi
+
 cd "$repo_root"
 if [[ ! -f build/ios/libwinvm.a || ! -f ios/deps/lib/libslirp.a ]]; then
     echo "Build the iOS emulator and dependencies first. See the repository README." >&2
@@ -54,7 +59,7 @@ xcodegen generate --spec "ios/$spec"
 xcodebuild -project "ios/$name.xcodeproj" -scheme WindowsiOSLocal -configuration Release \
     -destination "${WINDOWSIOS_LOCAL_DESTINATION:-generic/platform=iOS}" \
     -derivedDataPath "build/$name" -allowProvisioningUpdates \
-    "DEVELOPMENT_TEAM=${WINDOWSIOS_LOCAL_TEAM:-2ZFXP6CM2U}" \
+    "DEVELOPMENT_TEAM=${WINDOWSIOS_LOCAL_TEAM}" \
     "WINDOWSIOS_LOCAL_BUNDLE_ID=${WINDOWSIOS_LOCAL_BUNDLE_ID:-com.kc.ibuhs.windowsios.local}" \
     "WINDOWSIOS_MACHINE_MANIFEST_URL=${WINDOWSIOS_MACHINE_MANIFEST_URL:-}" \
     COMPILER_INDEX_STORE_ENABLE=NO build

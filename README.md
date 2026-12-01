@@ -85,3 +85,13 @@ Supply your own Windows installer and prepare the VM on a Mac, or import a compa
 ## License
 
 Windows iOS project code is licensed under the **GNU General Public License, version 2 or later** (GPL-2.0-or-later). Third-party components retain their own terms. Windows and the Microsoft artwork shown in the screenshots belong to Microsoft. [Project license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## More from ibuhs (Kaila Labs)
+
+### Vehla for Mac
+
+Vehla combines a launcher, searchable clipboard history, window management, and on-device dictation for Apple Silicon Macs. Use **Shelf** to keep files and links handy as you switch between apps, or use **QuickGlass** to summarize or rewrite text where you selected it. Vehla has a free edition and a one-time paid Pro upgrade. [Explore Vehla](https://vehla.app/)
+
+### Lekh AI for Mac and iPhone
+
+Lekh AI lets you chat with models and ask questions about your documents on your own device. After downloading a model, you can use it offline. **Lekh AI Pro**, the paid Mac edition, includes tools for generating images and video locally, plus a coding agent in beta. [Explore Lekh AI](https://lekhai.app/) · [Lekh AI Pro for Mac](https://lekhai.app/pro/) · [Lekh AI for iPhone](https://lekhai.app/iphone/)

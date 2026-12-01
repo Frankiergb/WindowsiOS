@@ -29,6 +29,14 @@ struct WindowsiOSApp: App {
     private var root: some View {
         #if WINDOWSIOS_ON_DEVICE
         LocalHomeView(vm: viewModel)
+            .background(alignment: .topLeading) {
+                if #available(iOS 27, *) {
+                    LocalExternalDisplayRegistration()
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
         #else
         SessionView(vm: viewModel).preferredColorScheme(.dark)
         #endif

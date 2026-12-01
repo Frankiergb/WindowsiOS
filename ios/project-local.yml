@@ -18,6 +18,12 @@ targets:
     info:
       path: OnDevice/App/Info.plist
       properties:
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleExternalDisplayNonInteractive:
+              - UISceneConfigurationName: Windows External Display
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).LocalExternalDisplayDelegate
         CFBundleDisplayName: Windows iOS
         CFBundleName: Windows iOS
         CFBundleShortVersionString: $(MARKETING_VERSION)

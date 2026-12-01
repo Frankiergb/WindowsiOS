@@ -8,7 +8,11 @@ struct WindowsGuestView: View {
     @AppStorage("windows.session.fillsDisplay") private var fillsDisplay = true
     @AppStorage("windows.session.showsLaptopKeyboard") private var showsKeyboard = true
     @AppStorage("windows.session.showsStats") private var showSessionStats = false
-    @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
+    @State private var showingControllerProfiles = false
+    @State private var showingPerformance = false
+    @State private var benchmarkError: String?
+    @State private var guestCommandStatus = ""
+    @State private var showingSharedFiles = false
     @State private var showsControls = true
     @State private var zoomResetRequest = 0
     @State private var displayCommandTask: Task<Void, Never>?
@@ -19,6 +23,7 @@ struct WindowsGuestView: View {
             let safe = geo.safeAreaInsets
             let width = geo.size.width + safe.leading + safe.trailing
             let height = geo.size.height + safe.top + safe.bottom
+            let externalDisplay = vm.hasExternalDisplay && vm.usesExternalDisplay
             let landscape = width > height
             let laptop = vm.postureMode == .laptop ||
                 (vm.postureMode == .auto && vm.hingeStatusRaw == 2 && !landscape)
@@ -40,6 +45,9 @@ struct WindowsGuestView: View {
                     onThreeFingerTap: { showsControls.toggle() }
                 )
                 .frame(width: geo.size.width, height: max(1, displayHeight))
+                .opacity(externalDisplay ? 0 : 1)
+                .allowsHitTesting(!externalDisplay)
+                .accessibilityHidden(externalDisplay)
                 .overlay(alignment: .topTrailing) {
                     if showSessionStats && vm.isVMRunning && displayCommandTask == nil {
                         SessionStatsBadge()
@@ -50,7 +58,17 @@ struct WindowsGuestView: View {
                 .offset(x: safe.leading, y: safe.top)
                 .accessibilityLabel("Windows display")
 
-                if laptop {
+                if externalDisplay {
+                    VStack(spacing: 0) {
+                        Label("Windows is on the external display", systemImage: "display")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, max(safe.top, 10))
+                        laptopPanel(height: max(1, height - safe.top - 20), keyboardHeight: keyboardHeight,
+                                    safe: safe, overlaysDisplay: false)
+                    }
+                    .frame(width: width, height: height)
+                } else if laptop {
                     laptopPanel(
                         height: lowerHeight, keyboardHeight: keyboardHeight, safe: safe, overlaysDisplay: landscape
                     )
@@ -100,7 +118,7 @@ struct WindowsGuestView: View {
         }
         .overlay(alignment: .top) {
             if displayCommandTask != nil {
-                ProgressView("Updating Windows display…")
+                ProgressView(guestCommandStatus)
                     .padding(12)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.top)
@@ -114,6 +132,26 @@ struct WindowsGuestView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(displayDriverSetupError ?? "")
+        }
+        .alert("Benchmark", isPresented: Binding(
+            get: { benchmarkError != nil }, set: { if !$0 { benchmarkError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(benchmarkError ?? "")
+        }
+        .sheet(isPresented: $showingControllerProfiles) { LocalControllerProfilesView(vm: vm) }
+        .sheet(isPresented: $showingPerformance) {
+            LocalPerformanceView(canChangeProfile: false, runBenchmark: vm.usbKeyboardReady && displayCommandTask == nil ? {
+                showingPerformance = false
+                runBenchmark()
+            } : nil)
+        }
+        .sheet(isPresented: $showingSharedFiles) {
+            LocalSharedFilesView(openGuestFolder: vm.usbKeyboardReady && displayCommandTask == nil ? {
+                showingSharedFiles = false
+                sendDisplayCommand("msedge.exe " + LocalSharedFiles.guestPage, status: "Opening Shared Files…")
+            } : nil)
         }
         .sheet(item: $vm.activeSafariURL) { item in
             SafariSheet(url: item.url).ignoresSafeArea()
@@ -216,13 +254,22 @@ struct WindowsGuestView: View {
                 Text("Full Screen").tag(PostureMode.fullScreen)
                 Text("Laptop").tag(PostureMode.laptop)
             }
+            if vm.hasExternalDisplay {
+                Toggle("Use External Display", isOn: Binding(
+                    get: { vm.usesExternalDisplay },
+                    set: { WinIOSBridge.shared.usesExternalDisplay = $0 }
+                ))
+            }
             Toggle("Fill Screen", isOn: $fillsDisplay)
             Toggle("Show RAM and Thermal Status", isOn: $showSessionStats)
             Button("Reset Zoom", systemImage: "minus.magnifyingglass") { zoomResetRequest += 1 }
             Toggle("Trackpad on Display", isOn: $vm.trackpadMode)
             Button("iOS Keyboard", systemImage: "keyboard") { vm.systemKeyboardVisible.toggle() }
+            Button("Controller Profiles", systemImage: "gamecontroller") { showingControllerProfiles = true }
+            Button("Performance", systemImage: "speedometer") { showingPerformance = true }
+            Button("Shared Files", systemImage: "arrow.left.arrow.right") { showingSharedFiles = true }
             Button("Ctrl Alt Del", systemImage: "keyboard") { WinIOSBridge.shared.sendCtrlAltDel() }
-            if virtualDisplay {
+            if vm.localVirtualDisplay {
                 Button("Install Display Driver", systemImage: "display", action: installDisplayDriver)
                     .disabled(!vm.usbKeyboardReady || displayCommandTask != nil)
                 Button("Use VirtIO Display Only", systemImage: "display") {
@@ -323,38 +370,67 @@ struct WindowsGuestView: View {
         )
     }
 
-    private func sendDisplayCommand(_ command: String, asAdministrator: Bool = false) {
-        vm.systemKeyboardVisible = false
+    private func runBenchmark() {
+        guard displayCommandTask == nil else { return }
+        let benchmark = LocalBenchmark()
+        let profile = LocalPerformanceProfile.current
+        guestCommandStatus = "Running Windows benchmark…"
+        displayCommandTask = Task { @MainActor in
+            defer {
+                benchmark.cleanup()
+                displayCommandTask = nil
+            }
+            do {
+                try benchmark.prepare()
+                try await performGuestCommand(benchmark.command)
+                let result = try await benchmark.measure(startThermal: ProcessInfo.processInfo.thermalState.rawValue)
+                try LocalPerformanceView.save(result, profile: profile)
+                showingPerformance = true
+            } catch is CancellationError {
+                return
+            } catch {
+                benchmarkError = error.localizedDescription
+            }
+        }
+    }
+
+    private func sendDisplayCommand(_ command: String, asAdministrator: Bool = false,
+                                    status: String = "Updating Windows display…") {
+        guard displayCommandTask == nil else { return }
+        guestCommandStatus = status
         displayCommandTask = Task { @MainActor in
             defer { displayCommandTask = nil }
-            let bridge = WinIOSBridge.shared
-            do {
-                // Let the session menu dismiss before opening the Windows Run dialog.
-                try await Task.sleep(for: .milliseconds(400))
-                guard bridge.isVMRunning else { return }
-                bridge.sendKeyCombo(withModifiers: [0xe3], key: 0x15) // Win+R
-                try await Task.sleep(for: .seconds(2))
-                guard bridge.isVMRunning else { return }
-                bridge.sendKeyCombo(withModifiers: [0xe0], key: 0x04) // Ctrl+A
-                try await Task.sleep(for: .milliseconds(150))
-                for character in command {
-                    guard bridge.isVMRunning, let (usage, shift) = MetalCanvasUIView.asciiToHID(character) else { return }
-                    if shift {
-                        bridge.sendKeyCombo(withModifiers: [0xe1], key: usage)
-                    } else {
-                        bridge.tapKeyHid(usage)
-                    }
-                    try await Task.sleep(for: .milliseconds(90))
-                }
-                guard bridge.isVMRunning else { return }
-                if asAdministrator {
-                    bridge.sendKeyCombo(withModifiers: [0xe0, 0xe1], key: 0x28) // Ctrl+Shift+Enter
-                } else {
-                    bridge.tapKeyHid(0x28)
-                }
-            } catch {
-                return
+            try? await performGuestCommand(command, asAdministrator: asAdministrator)
+        }
+    }
+
+    private func performGuestCommand(_ command: String, asAdministrator: Bool = false) async throws {
+        vm.systemKeyboardVisible = false
+        // Let the session menu dismiss before opening the Windows Run dialog.
+        try await Task.sleep(for: .milliseconds(400))
+        let bridge = WinIOSBridge.shared
+        guard bridge.isVMRunning else { throw CancellationError() }
+        bridge.sendKeyCombo(withModifiers: [0xe3], key: 0x15) // Win+R
+        try await Task.sleep(for: .seconds(2))
+        guard bridge.isVMRunning else { throw CancellationError() }
+        bridge.sendKeyCombo(withModifiers: [0xe0], key: 0x04) // Ctrl+A
+        try await Task.sleep(for: .milliseconds(150))
+        for character in command {
+            guard bridge.isVMRunning, let (usage, shift) = MetalCanvasUIView.asciiToHID(character) else {
+                throw CancellationError()
             }
+            if shift {
+                bridge.sendKeyCombo(withModifiers: [0xe1], key: usage)
+            } else {
+                bridge.tapKeyHid(usage)
+            }
+            try await Task.sleep(for: .milliseconds(90))
+        }
+        guard bridge.isVMRunning else { throw CancellationError() }
+        if asAdministrator {
+            bridge.sendKeyCombo(withModifiers: [0xe0, 0xe1], key: 0x28) // Ctrl+Shift+Enter
+        } else {
+            bridge.tapKeyHid(0x28)
         }
     }
 }

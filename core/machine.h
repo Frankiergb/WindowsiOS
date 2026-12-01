@@ -224,6 +224,7 @@ typedef struct HvMachine {
     int gen_checks;
     int trace;           /* print every block entered */
     int log;             /* 1: unknown sysregs, undefined instructions, unmapped accesses; 2: also every exception */
+    int allow_el0_currentel; /* Windows user-mode compatibility for MRS CurrentEL. */
     int slow_mem;        /* tests: send every load and store through hv_mem_emulate */
     uint64_t stat_slow_mem; /* hv_mem_emulate calls */
     uint64_t access_pc;  /* guest PC of the load/store being emulated, for logs */

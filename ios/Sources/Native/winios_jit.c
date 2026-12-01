@@ -69,12 +69,12 @@ extern uint64_t winios_brk_probe(void);
     } while (0)
 
 /* Executable JIT pages above 0x7000000000 hang on iOS 26/27 TXM devices.
- * Reserve a 512 MiB zero-fill block in __DATA at launch so it sits inside the
- * low < 0x180000000 window, then deallocate it immediately before debugserver's
+ * Reserve the maximum supported cache size in a zero-fill block in __DATA
+ * so it sits inside the low < 0x180000000 window, then release it before debugserver's
  * `_M<size>,rx` allocation takes the first-fit hole. */
 #define WINIOS_JIT_LOW_LIMIT 0x7000000000ull
 __attribute__((used, aligned(16384)))
-static uint8_t g_jit_reserve[WINIOS_JIT_DEFAULT_BYTES + (16u << 10)];
+static uint8_t g_jit_reserve[WINIOS_JIT_LARGE_BYTES + (16u << 10)];
 static bool g_jit_reserve_released;
 
 static _Thread_local bool g_expecting_jit_trap;
@@ -161,11 +161,11 @@ size_t winios_available_memory_bytes(void) {
 }
 
 static void release_low_hold(size_t bytes) {
-    if (g_jit_reserve_released || bytes > WINIOS_JIT_DEFAULT_BYTES) return;
+    if (g_jit_reserve_released || bytes > WINIOS_JIT_LARGE_BYTES) return;
     vm_address_t start = ((vm_address_t)g_jit_reserve + 16383) & ~(vm_address_t)16383;
-    kern_return_t kr = vm_deallocate(mach_task_self(), start, WINIOS_JIT_DEFAULT_BYTES);
+    kern_return_t kr = vm_deallocate(mach_task_self(), start, WINIOS_JIT_LARGE_BYTES);
     WINIOS_LOG("released low __DATA hold at %#lx (%zu MiB): %s",
-               (unsigned long)start, WINIOS_JIT_DEFAULT_BYTES >> 20, mach_error_string(kr));
+               (unsigned long)start, WINIOS_JIT_LARGE_BYTES >> 20, mach_error_string(kr));
     g_jit_reserve_released = true;
 }
 

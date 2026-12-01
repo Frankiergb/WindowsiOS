@@ -139,7 +139,7 @@ typedef struct Request {
     char destination[PATH_MAX]; /* decoded path */
     char if_header[256];
     long long length;
-    int chunked, expect_continue, close, overwrite, depth;
+    int chunked, expect_continue, close, overwrite, depth, create_only;
     long long range_from, range_to; /* -1: none */
     long chunk_left;
     int body_done;
@@ -547,6 +547,11 @@ static int do_put(Conn *c, Request *r) {
         return gone ? respond_empty(c, r, 409, "Conflict") : respond_empty(c, r, 403, "Forbidden");
     }
     int existed = fstatat(parent, *name ? name : ".", &st, AT_SYMLINK_NOFOLLOW) == 0;
+    if (existed && r->create_only) {
+        close(parent);
+        if (body_discard(c, r) != 0) return -1;
+        return respond_empty(c, r, 412, "Precondition Failed");
+    }
     if (existed && !S_ISREG(st.st_mode)) {
         close(parent);
         if (body_discard(c, r) != 0) return -1;
@@ -587,10 +592,18 @@ static int do_put(Conn *c, Request *r) {
     }
     free(buf);
     close(fd);
-    if (full || renameat(parent, temp, parent, name) != 0) {
+    int published = -1;
+    int collision = 0;
+    if (!full) {
+        published = r->create_only ? renameatx_np(parent, temp, parent, name, RENAME_EXCL)
+                                   : renameat(parent, temp, parent, name);
+        collision = published != 0 && r->create_only && errno == EEXIST;
+    }
+    if (published != 0) {
         unlinkat(parent, temp, 0);
         close(parent);
-        return respond_empty(c, r, 507, "Insufficient Storage");
+        return collision ? respond_empty(c, r, 412, "Precondition Failed")
+                         : respond_empty(c, r, 507, "Insufficient Storage");
     }
     close(parent);
     return existed ? respond_empty(c, r, 204, "No Content") : respond_empty(c, r, 201, "Created");
@@ -897,8 +910,60 @@ static int open_url_put(Conn *c, Request *r) {
     return respond_empty(c, r, 400, "Bad Request");
 }
 
+static const char shared_files_page[] =
+    "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+    "<title>Windows iOS Shared Files</title>"
+    "<style>body{font:16px system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;color:#18273b}"
+    "form{padding:1rem;background:#eef4fb;border-radius:12px}li{padding:.4rem 0}button{font:inherit;padding:.3em .7em}</style>"
+    "<h1>Shared Files</h1><p>Download files from iOS or send files to the Windows iOS shared folder.</p>"
+    "<form><label for=files>Send to iOS</label><p><input id=files type=file multiple required></p>"
+    "<button>Send Files</button></form><p id=status role=status></p><h2>Available Files</h2>"
+    "<button id=refresh type=button>Refresh</button><ul id=list></ul>"
+    "<script>"
+    "const list=document.querySelector('#list'),status=document.querySelector('#status'),input=document.querySelector('#files');"
+    "async function refresh(){"
+        "try{const response=await fetch('/',{method:'PROPFIND',headers:{Depth:'1'}});"
+        "if(!response.ok)throw Error();"
+        "const xml=new DOMParser().parseFromString(await response.text(),'application/xml');list.replaceChildren();"
+        "for(const row of xml.getElementsByTagNameNS('DAV:','response')){"
+            "if(row.getElementsByTagNameNS('DAV:','collection').length)continue;"
+            "const path=row.getElementsByTagNameNS('DAV:','href')[0]?.textContent;"
+            "const name=row.getElementsByTagNameNS('DAV:','displayname')[0]?.textContent;"
+            "if(!path?.startsWith('/')||path.startsWith('//')||!name||name.startsWith('.'))continue;"
+            "const item=document.createElement('li'),link=document.createElement('a');"
+            "link.href=path;link.download=name;link.textContent=name;item.append(link);list.append(item);"
+        "}"
+        "if(!list.children.length)list.textContent='No shared files yet.';"
+        "}catch{list.textContent='Could not load files. Try Refresh.';}"
+    "}"
+    "document.querySelector('#refresh').onclick=refresh;"
+    "document.querySelector('form').onsubmit=async event=>{"
+        "event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;"
+        "const messages=[];"
+        "for(const file of input.files){"
+            "status.textContent='Sending '+file.name+'…';"
+            "try{"
+                "if(file.name.startsWith('.'))throw Error('Choose a filename that does not start with a dot.');"
+                "const response=await fetch('/'+encodeURIComponent(file.name),{method:'PUT',headers:{'If-None-Match':'*'},body:file});"
+                "if(response.status===412)throw Error('A file with that name already exists. Rename the file and try again.');"
+                "if(!response.ok)throw Error('Transfer failed ('+response.status+').');"
+                "messages.push(file.name+' sent.');"
+            "}catch(error){messages.push(file.name+': '+error.message);}"
+        "}"
+        "status.textContent=messages.join(' ');input.value='';button.disabled=false;refresh();"
+    "};refresh();"
+    "</script>";
+
 static int serve_henge(Conn *c, Request *r) {
     const char *what = r->path + strlen("/.henge/");
+    if (!strcmp(what, "files") && !strcmp(r->method, "GET")) {
+        if (body_discard(c, r) != 0) return -1;
+        return respond(c, r, 200, "OK",
+                       "Content-Type: text/html; charset=utf-8\r\n"
+                       "X-Content-Type-Options: nosniff\r\n"
+                       "Content-Security-Policy: default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\n",
+                       shared_files_page, sizeof shared_files_page - 1);
+    }
     if (!strcmp(what, "install") && !strcmp(r->method, "GET")) {
         if (body_discard(c, r) != 0) return -1;
         return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", install_script, sizeof install_script - 1);
@@ -988,6 +1053,7 @@ static int read_request(Conn *c, Request *r) {
         else if (header_is(line, "Expect", &v)) r->expect_continue = strcasestr(v, "100-continue") != NULL;
         else if (header_is(line, "Connection", &v)) r->close = strcasestr(v, "close") != NULL || r->close;
         else if (header_is(line, "Depth", &v)) r->depth = v[0] == '0' ? 0 : 1;
+        else if (header_is(line, "If-None-Match", &v)) r->create_only = v[0] == '*' && v[1 + strspn(v + 1, " \t")] == 0;
         else if (header_is(line, "Overwrite", &v)) r->overwrite = v[0] != 'F' && v[0] != 'f';
         else if (header_is(line, "If", &v)) snprintf(r->if_header, sizeof r->if_header, "%s", v);
         else if (header_is(line, "Destination", &v)) {

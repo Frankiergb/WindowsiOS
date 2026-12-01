@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import Darwin
 import Foundation
 import UIKit
 
@@ -164,7 +165,7 @@ extension VMViewModel {
     }
 
     func importLocalMachine(_ source: URL) {
-        guard needsLocalMachine else { return }
+        guard needsLocalMachine, canManageLocalMachines else { return }
         isImportingLocalMachine = true
         localMachineStatus = "Copying Windows files…"
         Task {
@@ -182,7 +183,7 @@ extension VMViewModel {
     }
 
     func downloadLocalMachine(from url: URL) {
-        guard needsLocalMachine else { return }
+        guard needsLocalMachine, canManageLocalMachines else { return }
         isImportingLocalMachine = true
         localMachineStatus = "Reading Windows download information…"
         localMachineDownloadTask = Task {
@@ -229,14 +230,23 @@ extension VMViewModel {
         let files = FileManager.default
         let parent = Self.machineRoot
         try files.createDirectory(at: parent, withIntermediateDirectories: true)
-        let destination = parent.appendingPathComponent("Win11", isDirectory: true)
+        let destination = LocalMachineLibrary.folder(selectedLocalMachineID)
         if files.fileExists(atPath: destination.path) {
-            guard try files.contentsOfDirectory(atPath: destination.path).isEmpty else {
-                throw SetupError.message("Windows files already exist in this app’s Machines/Win11 folder.")
+            let entries = try files.contentsOfDirectory(atPath: destination.path)
+            guard entries.allSatisfy({ $0 == ".name" }) else {
+                throw SetupError.message("Windows files already exist in the selected machine’s folder.")
             }
-            try files.removeItem(at: destination)
+            if entries.contains(".name") {
+                try files.copyItem(at: destination.appendingPathComponent(".name"),
+                                   to: staging.appendingPathComponent(".name"))
+            }
+            guard renameatx_np(AT_FDCWD, staging.path, AT_FDCWD, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            try? files.removeItem(at: staging)
+        } else {
+            try files.moveItem(at: staging, to: destination)
         }
-        try files.moveItem(at: staging, to: destination)
         try? files.removeItem(at: Self.downloadStage)
         localMachineStatus = ""
         bootProvisionedMachineIfReady()

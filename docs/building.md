@@ -103,6 +103,18 @@ The firmware display is used for boot and recovery. Windows can change resolutio
 4. The installer switches Windows to the VirtIO display. If Windows is still extending across both displays, open the app’s **⋯** menu and choose **Use VirtIO Display Only**. Windows remembers this at the next boot when **VirtIO Display** stays enabled.
 5. In Windows, open **Settings → System → Display**. Under **Scale & layout → Display resolution**, choose a resolution and select **Keep changes**. On a 4:3 iPad, start with **1280 × 960** or **1920 × 1440**. Shut down and turn **VirtIO Display** off to return to the firmware display.
 
+## Use a game controller
+
+Connect a GameSir or other controller that iOS recognizes as a gamepad. For the wired G8 Galileo, hold **View + Menu** for two seconds to switch to the white-light iOS mode. For a Bluetooth G8 Plus, use its iOS pairing mode. Check **Settings → General → Game Controller** to confirm the connection. [G8 Galileo instructions](https://gamesir.com/pages/tutorial-how-to-use-gamesir-g8-galileo) · [G8 Plus instructions](https://gamesir.com/pages/tutorial-how-to-connect-g8-plus)
+
+Windows iOS forwards one controller at a time as **Windows iOS Gamepad**. Run `joy.cpl` in Windows to test the buttons and axes. In Steam, enable Steam Input for generic controllers under **Settings → Controller** if your game needs it. [Steam Input devices](https://partner.steamgames.com/doc/features/steam_controller/device)
+
+## Compare translation cache sizes
+
+The standard cache holds 384 MB of translated code. Turn on **Larger Translation Cache** in the launcher to try 512 MB. Shut down Windows and reopen Windows iOS before switching sizes if JIT is already enabled. The launcher shows the active size after JIT starts.
+
+Compare the same workload after a fresh start with each setting. A larger cache uses more iOS memory, so track startup time and thermal status as well as the `jit_full_flushes` count in `Documents/boot_status.txt`.
+
 ## Run the VM on macOS
 
 ```sh
@@ -113,3 +125,27 @@ The firmware display is used for boot and recovery. Windows can change resolutio
 The guest boots through EDK2 into a virtual Arm platform with UEFI, ACPI, NVMe, USB input, HD Audio, and VirtIO networking over libslirp. The `core/` directory contains the ARM64 translator and software MMU, `devices/` contains the virtual hardware, and `host/` ties them together. The iOS launcher, pairing flow, and extensions live in `ios/OnDevice/`. The original WindowsiOS documentation has the detailed architecture and PCIe map. [Upstream technical documentation](https://github.com/ammaarreshi/WindowsiOS#system-architecture)
 
 Pass `--virtual-display` to add the VirtIO display adapter to the macOS runner.
+
+## Machines and backups
+
+Open **Windows Machines** in the launcher to see disk and firmware usage for each VM. **New Machine** creates an empty slot for a Windows folder or download. **Duplicate Selected Machine** copies a prepared VM so you can experiment with a separate disk. The app keeps existing installs in the original Windows 11 slot.
+
+Shut down Windows from the Start menu before switching machines or using restore points. If Windows has already run in the current app session, reopen Windows iOS after selecting a different machine, restoring a point, or changing the performance profile. This starts the VM engine with a fresh session.
+
+Use **Create Restore Point** to save the selected VM's disk and firmware. Tap the point to restore it or choose **Export Backup**, then select a destination folder in Files. To recover an exported backup, select an empty machine and use **Import Windows Folder** to choose the exported folder. Files in **Shared** are available to all VMs and can be copied separately from Files.
+
+## Performance and controls
+
+Open **Performance** in the launcher and choose **Cooler**, **Balanced**, or **Faster**. Cooler gives Windows two virtual CPUs and caps the display at 30 frames per second. Balanced and Faster give it four, with display caps of 45 and 60 respectively. Device thermal limits and Low Power Mode can reduce the cap.
+
+After signing in to Windows, use **⋯ → Performance → Run Benchmark**. The app opens the Windows version dialog three times and saves the middle launch time, peak Windows iOS memory use, and iOS thermal state for the active profile. Run it on the same VM at a similar starting thermal state to compare profiles.
+
+Connect an external display to put Windows on the monitor and use the device for the keyboard and trackpad. **⋯ → Use External Display** switches the desktop back to the device while the monitor is connected. Windows retains its current guest resolution.
+
+Choose **Controller Profiles** in the launcher or VM menu to name a profile, remap buttons, and adjust stick dead zones. Select a profile for the connected controller when switching games.
+
+## Shared files
+
+Use **Shared Files → Add from Files** on iOS. In Windows, open **⋯ → Shared Files → Open in Windows** to download or upload a file. Files sent from Windows appear in **Shared Files**, where you can use the share button to save to Files.
+
+To use the iOS share sheet, create a shortcut with the **Send Files to Windows** action, use **Shortcut Input** as its Files parameter, and enable **Show in Share Sheet** in the shortcut's details. Choose that shortcut when sharing files from another app. [Apple's share sheet instructions](https://support.apple.com/guide/shortcuts/apd163eb9f95/ios)

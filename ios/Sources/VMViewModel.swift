@@ -66,6 +66,7 @@ final class VMViewModel: ObservableObject {
     @Published var isUnpacking: Bool = false
     @Published var unpackProgress: Double = 0
     @Published var jitStatusText: String = "Checking JIT..."
+    @Published var translationCacheMiB: UInt = 0
     @Published var vmStatusText: String = "Initializing..."
     @Published var fbWidth: UInt32 = 0
     @Published var fbHeight: UInt32 = 0
@@ -75,6 +76,7 @@ final class VMViewModel: ObservableObject {
     @Published var usbKeyboardReady: Bool = false
     @Published var usbTabletReady: Bool = false
     @Published var usbEventsDelivered: UInt64 = 0
+    @Published var gameControllerName: String?
 
     // iOS 27.1 UIHinge state (0 = unknown, 1 = closed, 2 = partiallyOpen, 3 = fullyOpen)
     @Published var hingeStatusRaw: Int = 0
@@ -93,6 +95,21 @@ final class VMViewModel: ObservableObject {
     private var oauthPollTimer: Timer? = nil
 
     #if WINDOWSIOS_ON_DEVICE
+    @Published var hasExternalDisplay = false
+    @Published var usesExternalDisplay = true
+    @Published var selectedLocalMachineID: String = {
+        let id = UserDefaults.standard.string(forKey: LocalMachineLibrary.selectionKey)
+        return id.flatMap { UUID(uuidString: $0) == nil ? nil : $0 } ?? LocalMachineLibrary.defaultID
+    }()
+    @Published var isWorkingOnLocalMachineLibrary = false
+    @Published private(set) var localVirtualDisplay = false
+    private var startedLocalMachineID: String?
+    private var startedLocalPerformanceProfile: LocalPerformanceProfile?
+    var localMachineNeedsRelaunch: Bool {
+        guard let startedLocalMachineID else { return false }
+        return startedLocalMachineID != selectedLocalMachineID ||
+            startedLocalPerformanceProfile != LocalPerformanceProfile.current
+    }
     @Published var localSetupStatus = ""
     @Published var localMachineStatus = ""
     @Published var isImportingLocalMachine = false
@@ -111,6 +128,9 @@ final class VMViewModel: ObservableObject {
                 self?.syncFromBridge()
             }
         }
+        #if WINDOWSIOS_ON_DEVICE
+        localVirtualDisplay = UserDefaults.standard.bool(forKey: LocalMachineLibrary.displayKey(selectedLocalMachineID))
+        #endif
         syncFromBridge()
         startOAuthPoller()
         Task { @MainActor [weak self] in
@@ -243,6 +263,7 @@ final class VMViewModel: ObservableObject {
         isUnpacking = b.isUnpacking
         unpackProgress = b.unpackProgress
         jitStatusText = b.jitStatusText
+        translationCacheMiB = b.translationCacheMiB
         vmStatusText = b.vmStatusText
         fbWidth = b.framebufferWidth
         fbHeight = b.framebufferHeight
@@ -251,6 +272,15 @@ final class VMViewModel: ObservableObject {
         usbKeyboardReady = b.usbKeyboardReady
         usbTabletReady = b.usbTabletReady
         usbEventsDelivered = b.usbEventsDelivered
+        let controllerName = b.gameControllerName
+        #if WINDOWSIOS_ON_DEVICE
+        hasExternalDisplay = b.hasExternalDisplay
+        usesExternalDisplay = b.usesExternalDisplay
+        if gameControllerName != controllerName {
+            LocalControllerSettings.current.apply(to: controllerName)
+        }
+        #endif
+        gameControllerName = controllerName
     }
 
     func onAppBecameActive() {
@@ -275,15 +305,59 @@ final class VMViewModel: ObservableObject {
     }
 
     func bootProvisionedMachineIfReady() {
+        #if WINDOWSIOS_ON_DEVICE
+        guard !isWorkingOnLocalMachineLibrary, !localMachineNeedsRelaunch else { return }
+        #endif
         let b = WinIOSBridge.shared
         if b.isJITLive && !b.isVMRunning && !b.isUnpacking && b.hasProvisionedMachine() && !didAutoLaunchAttempt {
             didAutoLaunchAttempt = true
+            #if WINDOWSIOS_ON_DEVICE
+            recordLocalBoot()
+            #endif
             b.prepareAndStart(with: nil)
             syncFromBridge()
         }
     }
 
+    #if WINDOWSIOS_ON_DEVICE
+    var canManageLocalMachines: Bool {
+        let bridge = WinIOSBridge.shared
+        return !bridge.isVMRunning && !bridge.isUnpacking && !isImportingLocalMachine && !isWorkingOnLocalMachineLibrary
+    }
+
+    func selectLocalMachine(_ id: String) {
+        guard canManageLocalMachines else { return }
+        UserDefaults.standard.set(id, forKey: LocalMachineLibrary.selectionKey)
+        selectedLocalMachineID = id
+        localVirtualDisplay = UserDefaults.standard.bool(forKey: LocalMachineLibrary.displayKey(id))
+        didAutoLaunchAttempt = true
+        localMachineStatus = ""
+        syncFromBridge()
+    }
+
+    func setLocalVirtualDisplay(_ enabled: Bool) {
+        guard canManageLocalMachines else { return }
+        UserDefaults.standard.set(enabled, forKey: LocalMachineLibrary.displayKey(selectedLocalMachineID))
+        localVirtualDisplay = enabled
+    }
+
+    func didRestoreLocalMachine() {
+        if startedLocalMachineID != nil { startedLocalMachineID = "" }
+        didAutoLaunchAttempt = true
+        localMachineStatus = ""
+    }
+
+    private func recordLocalBoot() {
+        startedLocalMachineID = selectedLocalMachineID
+        startedLocalPerformanceProfile = LocalPerformanceProfile.current
+    }
+    #endif
+
     func startOrRetry() {
+        #if WINDOWSIOS_ON_DEVICE
+        guard canManageLocalMachines, !localMachineNeedsRelaunch else { return }
+        if WinIOSBridge.shared.isJITLive && WinIOSBridge.shared.hasProvisionedMachine() { recordLocalBoot() }
+        #endif
         didAutoLaunchAttempt = true
         WinIOSBridge.shared.prepareAndStart(with: nil)
         syncFromBridge()

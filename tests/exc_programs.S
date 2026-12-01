@@ -126,6 +126,14 @@ PROGRAM p_el0
     mov x17, #0x55
     msr tpidr_el0, x17
     mrs x18, tpidr_el0
+    mov x11, #0x55
+    mrs x11, CurrentEL
+    mov x6, #0x90000000
+    msr nzcv, x6
+    .inst 0xd500401f        // CFINV
+    mrs x5, nzcv
+    .inst 0xd500401f        // CFINV
+    mrs x6, nzcv
 END p_el0
 
 PROGRAM p_sysregs

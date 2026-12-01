@@ -7,9 +7,11 @@
 #include "winvm.h"
 
 #import <AVFoundation/AVFoundation.h>
+#import <GameController/GameController.h>
 #import <UIKit/UIKit.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+#include <math.h>
 #include <os/lock.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
@@ -27,7 +29,11 @@ static WinIOSBridge *s_shared_bridge = nil;
     uint64_t _configuredRamMB;
     int _configuredCPUs;
     CAMetalLayer *__weak _pendingLayer;
+    CAMetalLayer *__weak _externalLayer;
     _Atomic BOOL _displaySuspended;
+    GCController *_gameController;
+    NSArray<NSNumber *> *_controllerButtons;
+    float _controllerDeadZone;
     uint64_t _diagTickCount;
     uint64_t _lastMachTicks;
     uint64_t _lastWfiTicks;
@@ -43,6 +49,8 @@ static WinIOSBridge *s_shared_bridge = nil;
 - (void)updateUnpackProgress:(double)frac;
 - (void)startDiagTimer;
 - (void)stopDiagTimer;
+- (void)sendGamepadState:(nullable GCExtendedGamepad *)gamepad;
+- (void)onGameControllersChanged:(nullable NSNotification *)note;
 @end
 
 static void vm_exit_trampoline(int reason) {
@@ -52,10 +60,17 @@ static void vm_exit_trampoline(int reason) {
     });
 }
 
+static NSString *performance_profile(void) {
+    return [[NSUserDefaults standardUserDefaults] stringForKey:@"windows.vm.performanceProfile"] ?: @"balanced";
+}
+
 static unsigned display_frame_limit(NSProcessInfoThermalState state, BOOL lowPowerMode) {
+    NSString *profile = performance_profile();
+    BOOL cooler = [profile isEqualToString:@"cooler"];
+    BOOL faster = [profile isEqualToString:@"faster"];
     switch (state) {
-        case NSProcessInfoThermalStateNominal: return lowPowerMode ? 30 : 60;
-        case NSProcessInfoThermalStateFair: return lowPowerMode ? 30 : 45;
+        case NSProcessInfoThermalStateNominal: return lowPowerMode || cooler ? 30 : faster ? 60 : 45;
+        case NSProcessInfoThermalStateFair: return lowPowerMode || cooler ? 30 : faster ? 45 : 35;
         case NSProcessInfoThermalStateSerious: return 30;
         case NSProcessInfoThermalStateCritical: return 15;
         default: return 30;
@@ -110,7 +125,10 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         [nc addObserver:self selector:@selector(onPowerStateChanged:) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(onPowerStateChanged:) name:NSProcessInfoPowerStateDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(onAudioInterruption:) name:AVAudioSessionInterruptionNotification object:nil];
+        [nc addObserver:self selector:@selector(onGameControllersChanged:) name:GCControllerDidConnectNotification object:nil];
+        [nc addObserver:self selector:@selector(onGameControllersChanged:) name:GCControllerDidDisconnectNotification object:nil];
         [self onPowerStateChanged:nil];
+        [self onGameControllersChanged:nil];
     }
     return self;
 }
@@ -154,6 +172,10 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     (void)note;
     _displaySuspended = YES;
     if (_vmRunning) {
+        if (_gameController) {
+            const HvGamepadState neutral = {.hat = HV_GAMEPAD_CENTERED_HAT};
+            hv_winvm_gamepad(&neutral);
+        }
         hv_winvm_set_display_layer(NULL);
         dispatch_async(_diagQueue, ^{
             hv_winvm_flush_disks();
@@ -168,6 +190,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         _displaySuspended = NO;
         [self bindMetalLayer:_pendingLayer];
     }
+    [self onGameControllersChanged:nil];
 }
 
 - (void)onPowerStateChanged:(nullable NSNotification *)note {
@@ -210,7 +233,12 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 }
 
 - (BOOL)tryAcquireJIT:(BOOL)detachAfter {
-    BOOL ok = winios_jit_acquire(WINIOS_JIT_DEFAULT_BYTES, detachAfter);
+    BOOL largerCache = [[NSUserDefaults standardUserDefaults] boolForKey:@"windows.vm.largeTranslationCache"];
+    size_t bytes = largerCache ? WINIOS_JIT_LARGE_BYTES : WINIOS_JIT_DEFAULT_BYTES;
+    BOOL ok = winios_jit_acquire(bytes, detachAfter);
+    if (!ok && largerCache && winios_jit_is_debugger_attached()) {
+        ok = winios_jit_acquire(WINIOS_JIT_DEFAULT_BYTES, detachAfter);
+    }
     dispatch_async(_diagQueue, ^{
         [self writeDiagnosticsSnapshot];
     });
@@ -220,6 +248,10 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (BOOL)isJITLive {
     return winios_jit_is_live();
+}
+
+- (NSUInteger)translationCacheMiB {
+    return self.isJITLive ? winios_jit_mapping().size >> 20 : 0;
 }
 
 - (BOOL)isDebuggerAttached {
@@ -300,6 +332,10 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (NSString *)machineDirectory {
     NSString *docs = [self documentsPath];
+    NSString *selection = [[NSUserDefaults standardUserDefaults] stringForKey:@"windows.vm.machineID"];
+    if (selection && [[NSUUID alloc] initWithUUIDString:selection]) {
+        return [[docs stringByAppendingPathComponent:@"Machines"] stringByAppendingPathComponent:selection];
+    }
     NSString *win11Dir = [docs stringByAppendingPathComponent:@"Machines/Win11"];
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([fm fileExistsAtPath:[win11Dir stringByAppendingPathComponent:@"code.fd"]]) {
@@ -320,6 +356,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
 
 - (BOOL)needsSparseUnpack {
     NSString *dir = [self machineDirectory];
+    if ([self hasRawDiskImageAt:dir]) return NO;
     NSString *sparse = [dir stringByAppendingPathComponent:@"windows11.hvsparse"];
     return [[NSFileManager defaultManager] fileExistsAtPath:sparse];
 }
@@ -341,11 +378,46 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     [self notifyChanged];
 }
 
+- (BOOL)hasExternalDisplay {
+    return _externalLayer != nil;
+}
+
+- (BOOL)usesExternalDisplay {
+    return ![[NSUserDefaults standardUserDefaults] boolForKey:@"windows.session.keepsDisplayOnDevice"];
+}
+
+- (void)setUsesExternalDisplay:(BOOL)enabled {
+    [[NSUserDefaults standardUserDefaults] setBool:!enabled forKey:@"windows.session.keepsDisplayOnDevice"];
+    [self applyDisplayLayer];
+    [self notifyChanged];
+}
+
+- (CAMetalLayer *)activeDisplayLayer {
+    return (self.usesExternalDisplay ? _externalLayer : nil) ?: _pendingLayer;
+}
+
+- (void)applyDisplayLayer {
+    if (_vmRunning && !_displaySuspended) {
+        hv_winvm_set_display_layer((__bridge void *)[self activeDisplayLayer]);
+    }
+}
+
 - (void)bindMetalLayer:(nullable CAMetalLayer *)layer {
     _pendingLayer = layer;
-    if (_vmRunning && !_displaySuspended) {
-        hv_winvm_set_display_layer((__bridge void *)layer);
-    }
+    [self applyDisplayLayer];
+}
+
+- (void)bindExternalMetalLayer:(CAMetalLayer *)layer {
+    _externalLayer = layer;
+    [self applyDisplayLayer];
+    [self notifyChanged];
+}
+
+- (void)unbindExternalMetalLayerIfCurrent:(CAMetalLayer *)layer {
+    if (_externalLayer != layer) return;
+    _externalLayer = nil;
+    [self applyDisplayLayer];
+    [self notifyChanged];
 }
 
 - (void)unbindMetalLayerIfCurrent:(CAMetalLayer *)layer {
@@ -369,7 +441,7 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     }
 
     if (![self hasProvisionedMachine]) {
-        _vmStatus = @"Place code.fd, vars.fd, and windows11.hvsparse in Documents/Machines/Win11";
+        _vmStatus = @"Import the Windows disk and firmware for the selected machine";
         dispatch_async(_diagQueue, ^{ [self writeDiagnosticsSnapshot]; });
         [self notifyChanged];
         return;
@@ -451,10 +523,14 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     NSString *codePath = [dir stringByAppendingPathComponent:@"code.fd"];
     NSString *varsPath = [dir stringByAppendingPathComponent:@"vars.fd"];
     NSString *diskPath = [dir stringByAppendingPathComponent:@"windows11.img"];
-    BOOL virtualDisplay = [[NSUserDefaults standardUserDefaults] boolForKey:@"windows.vm.virtualDisplay"];
+    NSString *machineID = dir.lastPathComponent;
+    NSString *displayKey = [[NSUUID alloc] initWithUUIDString:machineID] ?
+        [@"windows.vm.virtualDisplay." stringByAppendingString:machineID] : @"windows.vm.virtualDisplay";
+    BOOL virtualDisplay = [[NSUserDefaults standardUserDefaults] boolForKey:displayKey];
 
     _configuredRamMB = ramMB;
-    _configuredCPUs = 4;
+    _configuredCPUs = [performance_profile() isEqualToString:@"cooler"] ? 2 : 4;
+    [self onPowerStateChanged:nil];
 
     HvWinVmConfig cfg = {
         .code_fd = codePath.fileSystemRepresentation,
@@ -484,12 +560,13 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
         return;
     }
 
-    CAMetalLayer *layer = _pendingLayer;
+    CAMetalLayer *layer = [self activeDisplayLayer];
     if (layer && !_displaySuspended) {
         hv_winvm_set_display_layer((__bridge void *)layer);
     }
 
     _vmRunning = YES;
+    [self sendGamepadState:_gameController.extendedGamepad];
     _bootStartTime = CFAbsoluteTimeGetCurrent();
     _diagTickCount = 0;
     _lastMachTicks = mach_absolute_time();
@@ -652,6 +729,105 @@ static void unpack_progress_cb(uint64_t done, uint64_t total, void *opaque) {
     _vmStatus = [NSString stringWithFormat:@"Stopped (%@)", reason];
     dispatch_async(_diagQueue, ^{ [self writeDiagnosticsSnapshot]; });
     [self notifyChanged];
+}
+
+- (NSString *)gameControllerName {
+    return _gameController ? (_gameController.vendorName ?: @"Game Controller") : nil;
+}
+
+- (void)onGameControllersChanged:(NSNotification *)note {
+    (void)note;
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self onGameControllersChanged:nil]; });
+        return;
+    }
+    NSArray<GCController *> *controllers = GCController.controllers;
+    if (!_gameController || ![controllers containsObject:_gameController]) {
+        _gameController.extendedGamepad.valueChangedHandler = nil;
+        _gameController = nil;
+        for (GCController *candidate in controllers) {
+            if (candidate.extendedGamepad) {
+                _gameController = candidate;
+                break;
+            }
+        }
+        _gameController.handlerQueue = dispatch_get_main_queue();
+        __weak typeof(self) weakSelf = self;
+        _gameController.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *gamepad, GCControllerElement *element) {
+            (void)element;
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf && strongSelf->_gameController.extendedGamepad == gamepad) {
+                [strongSelf sendGamepadState:gamepad];
+            }
+        };
+        [self notifyChanged];
+    }
+    [self sendGamepadState:_gameController.extendedGamepad];
+}
+
+static int16_t stick_axis(float value) {
+    return (int16_t)lroundf(fmaxf(-1.0f, fminf(1.0f, value)) * 32767.0f);
+}
+
+static uint8_t trigger_axis(float value) {
+    return (uint8_t)lroundf(fmaxf(0.0f, fminf(1.0f, value)) * 255.0f);
+}
+
+static uint8_t dpad_hat(GCControllerDirectionPad *dpad) {
+    if (dpad.up.isPressed) return dpad.right.isPressed ? 1 : dpad.left.isPressed ? 7 : 0;
+    if (dpad.down.isPressed) return dpad.right.isPressed ? 3 : dpad.left.isPressed ? 5 : 4;
+    if (dpad.right.isPressed) return 2;
+    if (dpad.left.isPressed) return 6;
+    return HV_GAMEPAD_CENTERED_HAT;
+}
+
+- (void)configureControllerButtons:(NSArray<NSNumber *> *)buttons deadZone:(double)deadZone {
+    _controllerButtons = [buttons copy];
+    _controllerDeadZone = (float)fmax(0.0, fmin(0.4, deadZone));
+    [self sendGamepadState:_gameController.extendedGamepad];
+}
+
+static float stick_scale(float x, float y, float deadZone) {
+    if (deadZone <= 0) return 1;
+    float magnitude = hypotf(x, y);
+    if (magnitude <= deadZone) return 0;
+    return fminf(1.0f, (magnitude - deadZone) / (1.0f - deadZone)) / magnitude;
+}
+
+- (void)sendGamepadState:(GCExtendedGamepad *)gamepad {
+    if (!_vmRunning) return;
+    if (!gamepad) {
+        hv_winvm_gamepad(NULL);
+        return;
+    }
+    if (_displaySuspended) return;
+
+    float lx = gamepad.leftThumbstick.xAxis.value, ly = -gamepad.leftThumbstick.yAxis.value;
+    float rx = gamepad.rightThumbstick.xAxis.value, ry = -gamepad.rightThumbstick.yAxis.value;
+    float leftScale = stick_scale(lx, ly, _controllerDeadZone);
+    float rightScale = stick_scale(rx, ry, _controllerDeadZone);
+    HvGamepadState state = {
+        .left_x = stick_axis(lx * leftScale),
+        .left_y = stick_axis(ly * leftScale),
+        .right_x = stick_axis(rx * rightScale),
+        .right_y = stick_axis(ry * rightScale),
+        .left_trigger = trigger_axis(gamepad.leftTrigger.value),
+        .right_trigger = trigger_axis(gamepad.rightTrigger.value),
+        .hat = dpad_hat(gamepad.dpad),
+    };
+    GCControllerButtonInput * __unsafe_unretained buttons[] = {
+        gamepad.buttonA, gamepad.buttonB, gamepad.buttonX, gamepad.buttonY,
+        gamepad.leftShoulder, gamepad.rightShoulder, gamepad.buttonOptions, gamepad.buttonMenu,
+        gamepad.leftThumbstickButton, gamepad.rightThumbstickButton, gamepad.buttonHome,
+        gamepad.leftTrigger, gamepad.rightTrigger,
+    };
+    for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+        NSInteger output = i < _controllerButtons.count ? _controllerButtons[i].integerValue : (NSInteger)i;
+        if (buttons[i].isPressed && output >= 0 && output < (NSInteger)(sizeof buttons / sizeof buttons[0])) {
+            state.buttons |= (uint16_t)(1u << output);
+        }
+    }
+    hv_winvm_gamepad(&state);
 }
 
 - (void)sendTabletNormalizedX:(double)x y:(double)y buttons:(uint8_t)buttons wheel:(int8_t)wheel {

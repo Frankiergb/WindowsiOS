@@ -17,6 +17,7 @@ typedef void (^WinIOSStateCallback)(void);
 @property (nonatomic, readonly) BOOL isUnpacking;
 @property (nonatomic, readonly) double unpackProgress;
 @property (nonatomic, readonly) NSString *jitStatusText;
+@property (nonatomic, readonly) NSUInteger translationCacheMiB;
 @property (nonatomic, readonly) NSString *vmStatusText;
 @property (nonatomic, readonly) uint32_t framebufferWidth;
 @property (nonatomic, readonly) uint32_t framebufferHeight;
@@ -26,6 +27,7 @@ typedef void (^WinIOSStateCallback)(void);
 @property (nonatomic, readonly) BOOL usbKeyboardReady;
 @property (nonatomic, readonly) BOOL usbTabletReady;
 @property (nonatomic, readonly) uint64_t usbEventsDelivered;
+@property (nonatomic, readonly, nullable) NSString *gameControllerName;
 @property (nonatomic, assign) BOOL useSafariForGuestLinks;
 @property (nonatomic, copy, nullable) WinIOSStateCallback onStateChanged;
 
@@ -36,10 +38,15 @@ typedef void (^WinIOSStateCallback)(void);
 - (BOOL)tryAcquireJIT:(BOOL)detachAfter;
 
 - (BOOL)hasProvisionedMachine;
+- (void)configureControllerButtons:(NSArray<NSNumber *> *)buttons deadZone:(double)deadZone;
 - (BOOL)needsSparseUnpack;
 - (void)prepareAndStartWithLayer:(nullable CAMetalLayer *)layer;
 - (void)bindMetalLayer:(nullable CAMetalLayer *)layer;
 - (void)unbindMetalLayerIfCurrent:(CAMetalLayer *)layer;
+@property (nonatomic, readonly) BOOL hasExternalDisplay;
+@property (nonatomic) BOOL usesExternalDisplay;
+- (void)bindExternalMetalLayer:(CAMetalLayer *)layer;
+- (void)unbindExternalMetalLayerIfCurrent:(CAMetalLayer *)layer;
 
 - (void)updateScreenSize:(CGSize)size scale:(CGFloat)scale;
 - (void)updateHingeStatus:(NSInteger)status angleDegrees:(double)angleDegrees;

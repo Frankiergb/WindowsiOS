@@ -55,6 +55,7 @@ static int el0_allowed(HvCpu *cpu, uint32_t reg, int write) {
     case R(3, 3, 4, 2, 5): case R(3, 3, 4, 2, 6):                         /* DIT, SSBS */
         return 1;
     case R(3, 3, 4, 2, 1): return (cpu->sctlr_el1 >> 9) & 1;            /* DAIF: UMA */
+    case R(3, 0, 4, 2, 2): return !write && cpu->m->allow_el0_currentel; /* CurrentEL: guest EL0 reads zero */
     case R(3, 3, 13, 0, 3): return !write;                               /* TPIDRRO_EL0 */
     case R(3, 3, 0, 0, 1): return !write && ((cpu->sctlr_el1 >> 15) & 1); /* CTR_EL0: UCT */
     case R(3, 3, 0, 0, 7): return !write;                                /* DCZID_EL0 */
@@ -328,6 +329,10 @@ static void irq_check(HvCpu *cpu) {
 }
 
 int hv_sysreg_msr(HvCpu *cpu, uint32_t insn, uint64_t pc) {
+    if (insn == 0xd500401fu) { /* CFINV (FEAT_FlagM) */
+        cpu->nzcv ^= 1u << 29;
+        return 0;
+    }
     if (((insn >> 19) & 3) == 0) { /* MSR (immediate) to a PSTATE field */
         uint32_t op1 = (insn >> 16) & 7, op2 = (insn >> 5) & 7, imm = (insn >> 8) & 0xf;
         uint32_t field = op1 << 3 | op2;

@@ -97,8 +97,18 @@ int main(void) {
         check("el0", "TPIDR_EL0 write/read", c.x[18], 0x55);
         check("el0", "still at EL0", c.el, 0);
         check("el0", "SP_EL1 banked", c.sp_el1, sp1);
-        check("el0", "exceptions", c.x[24], 2);
+        check("el0", "CurrentEL traps by default", c.x[11], 0x55);
+        check("el0", "CFINV sets carry and keeps other flags", c.x[5], 0xb0000000);
+        check("el0", "CFINV clears carry and keeps other flags", c.x[6], 0x90000000);
+        check("el0", "exceptions", c.x[24], 3);
     }
+    m.allow_el0_currentel = 1;
+    if (!run(&el0, &c, sp0)) {
+        check("el0", "Windows CurrentEL reads as zero", c.x[11], 0);
+        check("el0", "Windows SCTLR_EL1 read still traps", c.x[14], 0x02000000);
+        check("el0", "Windows exceptions", c.x[24], 2);
+    }
+    m.allow_el0_currentel = 0;
 
     static const TestProgram sr = TEST_PROGRAM(p_sysregs);
     static HvCpu seeded;

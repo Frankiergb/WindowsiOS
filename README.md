@@ -7,12 +7,13 @@
 <p align="center"><strong>Run Windows 11 Arm64 locally on iPhone and iPad.</strong></p>
 
 <p align="center">
-  A development-signed build of WindowsiOS with on-device pairing,<br>
-  pinch-to-zoom, and a keyboard and trackpad made for iPhone Duo.
+  Run multiple Windows machines with on-device pairing, restore points,<br>
+  and a keyboard and trackpad made for iPhone Duo.
 </p>
 
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
+  <a href="https://github.com/ibuhs/WindowsiOS/releases">Downloads</a> ·
   <a href="https://discord.gg/Y5zKSrMETU">Join Discord</a> ·
   <a href="docs/building.md">Build from source</a> ·
   <a href="#credits">Credits</a> ·
@@ -37,12 +38,19 @@ Both screenshots are from a physical iPhone Duo.
 
 ## What you can do
 
+These features describe the source tree. The release notes list what ships in each downloadable IPA. [Release notes](https://github.com/ibuhs/WindowsiOS/releases)
+
 - **Boot Windows on the device.** The app runs a prepared Windows 11 Arm64 virtual machine with the upstream ARM64 JIT engine and a Metal display.
 - **Pair on-device.** iOS and iPadOS 27 or later support pairing in Developer Mode. On version 26, import a pairing record for that device.
+- **Manage Windows machines.** Create a separate test VM, duplicate an existing machine, and see how much storage each uses. Save a restore point or export a backup to Files. [Machines and backups](docs/building.md#machines-and-backups)
 - **Use Windows full-screen or in Laptop mode.** Automatic layout uses the half-open hinge in portrait on iPhone Duo. You can also select either layout manually from the session menu.
 - **Zoom into the desktop.** Pinch up to 4×, swipe to pan in direct-touch mode, and use two fingers to scroll inside Windows. **Reset Zoom** restores the starting view.
 - **Change the Windows resolution.** Enable **VirtIO Display**, then use **Install Display Driver** from the Windows session menu. Choose a resolution in Windows Display settings. [Display setup](docs/building.md#change-the-windows-display-resolution)
-- **Monitor RAM and thermals.** Turn on **Show RAM and Thermal Status** from the launcher or the Windows session menu to see app memory usage and the device’s thermal status.
+- **Use an external display.** Put the Windows desktop on a connected monitor and use the iPhone or iPad as a keyboard and trackpad. [External display controls](docs/building.md#performance-and-controls)
+- **Transfer files both ways.** Add files from iOS or use the **Send Files to Windows** shortcut in the share sheet. In a running session, use **⋯ → Shared Files → Open in Windows** to download or send files. [Shared files setup](docs/building.md#shared-files)
+- **Choose a performance profile.** Switch between **Cooler**, **Balanced**, and **Faster**. View live app RAM and thermal status, or use the experimental benchmark to compare Windows app launch time, peak RAM, and thermal state. [Performance settings](docs/building.md#performance-and-controls)
+- **Play with a controller.** Connect a GameSir or another iOS-compatible gamepad, then save button remaps and stick dead zones in **Controller Profiles**. [Controller setup](docs/building.md#use-a-game-controller)
+- **Try a larger translation cache.** Enable the optional 512 MB cache and compare it with the standard 384 MB setting on the same workload. [Translation cache settings](docs/building.md#compare-translation-cache-sizes)
 
 ## Getting started
 
@@ -51,7 +59,7 @@ You need a development-signed Windows iOS build, an iPhone or iPad on iOS or iPa
 1. **Install Windows iOS.** Use the embedded VPN build if your signing team can provision a packet tunnel. The external VPN build works with a separate installation of [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN).
 2. **Pair and enable JIT.** On version 27 or later, connect to Wi-Fi, tap **Enable JIT**, and allow Local Network access. If this device has no saved record, the app starts on-device pairing. In **Settings → Privacy & Security → Developer Mode**, tap **Pair with Windows iOS** and enter the code from the app. You can also use **Pairing Record** to import an existing record. Approve the local VPN configuration or connect LocalDevVPN, then return to Windows iOS.
 3. **Add your Windows VM.** Use **Import Windows Folder** to select a folder containing `code.fd`, `vars.fd`, and either `windows11.hvsparse` or `windows11.img`. If you have an HTTPS manifest for a prepared VM, use **Download Windows**.
-4. **Start Windows.** The app saves the pairing record and machine files for later sessions. Shut down Windows from its Start menu before moving a disk or switching builds.
+4. **Start Windows.** The app saves the pairing record and machine files for later sessions. Shut down Windows from its Start menu before moving a disk, switching machines, restoring a point, or switching builds.
 
 ### Installing with SideStore
 

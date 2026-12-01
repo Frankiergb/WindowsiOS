@@ -79,5 +79,6 @@ targetTemplates:
       - sdk: QuartzCore.framework
       - sdk: AudioToolbox.framework
       - sdk: CoreGraphics.framework
+      - sdk: GameController.framework
       - sdk: ImageIO.framework
       - sdk: UniformTypeIdentifiers.framework

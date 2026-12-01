@@ -192,6 +192,7 @@ int hv_winvm_create(const HvWinVmConfig *c, char *err, size_t errlen) {
 #endif
 
     m.log = c->log;
+    m.allow_el0_currentel = 1;
     m.stats_interval = c->stats_interval;
     if (getenv("HV_SLOW_MEM")) m.slow_mem = 1;
     ncpus = c->ncpus < 1 ? 1 : c->ncpus > HV_MAX_CPUS ? HV_MAX_CPUS : c->ncpus;
@@ -414,6 +415,10 @@ void hv_winvm_send_ctrl_alt_del(void) {
     hv_xhci_key(board.usb, 0x4c, 0);
     hv_xhci_key(board.usb, 0xe2, 0);
     hv_xhci_key(board.usb, 0xe0, 0);
+}
+
+void hv_winvm_gamepad(const HvGamepadState *state) {
+    if (board.usb) hv_xhci_gamepad(board.usb, state);
 }
 
 void hv_winvm_usb_stats(int *kbd_ready, int *tab_ready, uint64_t *delivered) {

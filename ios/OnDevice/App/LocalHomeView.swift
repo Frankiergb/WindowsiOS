@@ -5,8 +5,13 @@ import UniformTypeIdentifiers
 struct LocalHomeView: View {
     @ObservedObject var vm: VMViewModel
     @ObservedObject private var pairing = LocalDevicePairing.shared
-    @AppStorage("windows.vm.virtualDisplay") private var virtualDisplay = false
+    @AppStorage(LocalPerformanceProfile.key) private var performanceProfile = LocalPerformanceProfile.balanced.rawValue
+    @AppStorage("windows.vm.largeTranslationCache") private var largerTranslationCache = false
     @AppStorage("windows.session.showsStats") private var showSessionStats = false
+    @State private var showingControllerProfiles = false
+    @State private var showingPerformance = false
+    @State private var showingSharedFiles = false
+    @State private var showingMachines = false
     @State private var showingWindows = false
     @State private var showingDownloadLink = false
     @State private var downloadLink = ""
@@ -20,10 +25,7 @@ struct LocalHomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     machineCard
-                    Toggle(isOn: $showSessionStats) {
-                        Label("Show RAM and Thermal Status", systemImage: "gauge.with.dots.needle.33percent")
-                    }
-                    .padding(.horizontal, 4)
+                    toolsCard
                     developerConnection
                 }
                 .frame(maxWidth: 610)
@@ -43,6 +45,12 @@ struct LocalHomeView: View {
         .fullScreenCover(isPresented: $showingWindows) {
             WindowsGuestView(vm: vm)
         }
+        .sheet(isPresented: $showingControllerProfiles) { LocalControllerProfilesView(vm: vm) }
+        .sheet(isPresented: $showingPerformance) {
+            LocalPerformanceView(canChangeProfile: vm.canManageLocalMachines)
+        }
+        .sheet(isPresented: $showingSharedFiles) { LocalSharedFilesView() }
+        .sheet(isPresented: $showingMachines) { LocalMachineLibraryView(vm: vm) }
         .sheet(isPresented: $showingDownloadLink) { downloadSheet }
         .fileImporter(
             isPresented: $importing,
@@ -61,6 +69,38 @@ struct LocalHomeView: View {
         }
     }
 
+    private var toolsCard: some View {
+        LocalSettingsCard {
+            Button { showingMachines = true } label: {
+                LocalSettingsRow(title: "Windows Machines", symbol: "externaldrive", indicator: "chevron.right")
+            }
+            LocalSettingsDivider()
+            Button { showingSharedFiles = true } label: {
+                LocalSettingsRow(title: "Shared Files", symbol: "arrow.left.arrow.right", indicator: "chevron.right")
+            }
+            LocalSettingsDivider()
+            Button { showingPerformance = true } label: {
+                LocalSettingsRow(title: "Performance", symbol: "speedometer",
+                                 value: (LocalPerformanceProfile(rawValue: performanceProfile) ?? .balanced).title,
+                                 indicator: "chevron.right")
+            }
+            LocalSettingsDivider()
+            Button { showingControllerProfiles = true } label: {
+                LocalSettingsRow(title: "Controller Profiles", symbol: "gamecontroller", indicator: "chevron.right")
+            }
+            LocalSettingsDivider()
+            Toggle(isOn: $showSessionStats) {
+                Label("Show RAM and Thermal Status", systemImage: "gauge.with.dots.needle.33percent")
+                    .labelStyle(.titleAndIcon)
+                    .font(.body.weight(.medium))
+            }
+            .tint(.green)
+            .padding(.horizontal, 23)
+            .padding(.vertical, 14)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var machineCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 16) {
@@ -69,7 +109,7 @@ struct LocalHomeView: View {
                     .background(.blue.gradient, in: RoundedRectangle(cornerRadius: 16))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Windows 11").font(.title2.weight(.semibold))
+                    Text(LocalMachineLibrary.machine(vm.selectedLocalMachineID).name).font(.title2.weight(.semibold))
                     Text("ARM64 virtual machine").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -102,8 +142,11 @@ struct LocalHomeView: View {
                 .buttonStyle(.plain)
             } else {
                 primaryButton("Start Windows", symbol: "play.fill", action: vm.startOrRetry)
-                    .disabled(!vm.isJITLive)
-                if !vm.isJITLive {
+                    .disabled(!vm.isJITLive || vm.localMachineNeedsRelaunch || vm.isWorkingOnLocalMachineLibrary)
+                if vm.localMachineNeedsRelaunch {
+                    Text("Reopen Windows iOS to start with this machine and performance profile.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !vm.isJITLive {
                     Text("Enable JIT to start Windows.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -116,8 +159,14 @@ struct LocalHomeView: View {
                 Text(vm.localMachineStatus).font(.footnote).foregroundStyle(.secondary)
             }
 
+            if let controller = vm.gameControllerName {
+                Label(controller, systemImage: "gamecontroller")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             if !vm.needsLocalMachine && !vm.isImportingLocalMachine {
-                Toggle(isOn: $virtualDisplay) {
+                Toggle(isOn: Binding(get: { vm.localVirtualDisplay }, set: vm.setLocalVirtualDisplay)) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("VirtIO Display")
                         Text("Requires the Windows Arm64 display driver.")
@@ -126,6 +175,17 @@ struct LocalHomeView: View {
                     }
                 }
                 .disabled(vm.isVMRunning || vm.isUnpacking)
+                Toggle(isOn: $largerTranslationCache) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Larger Translation Cache")
+                        Text(vm.translationCacheMiB == 0
+                             ? "512 MB when enabled."
+                             : "\(vm.translationCacheMiB) MB active. Reopen the app to apply changes.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(vm.isVMRunning || vm.isUnpacking || vm.localJITTask != nil)
             }
         }
         .padding(22)

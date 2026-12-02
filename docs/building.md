@@ -49,6 +49,18 @@ The script writes an unsigned `build/Windows-iOS-<version>-SideStore.ipa`. Insta
 
 ## Prepare a Windows VM
 
+### On Windows
+
+On a Windows 11 x64 PC, run this from the repository root in PowerShell.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_image.ps1
+```
+
+When the build finishes, use **Import Windows Folder** to select the folder printed by the script. It contains `code.fd`, `vars.fd`, and `windows11.hvsparse`. The dedicated Windows README covers prerequisites, matching firmware and driver inputs, troubleshooting, and running the build one step at a time. [Windows VM build guide](windows/README.md)
+
+### On macOS
+
 If you already have a compatible Windows iOS machine folder, import it directly. For a new machine, allow time and storage for a multi-gigabyte installer, a 32 GB virtual disk, and temporary files. The provisioner writes to `work/` and recreates `work/windows11.img`. Move any existing image you want to keep before running it.
 
 1. Install QEMU and wimlib. The script reads ArmVirt firmware from the Homebrew QEMU installation.

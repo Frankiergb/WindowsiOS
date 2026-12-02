@@ -16,6 +16,7 @@
   <a href="https://github.com/ibuhs/WindowsiOS/releases">Downloads</a> ·
   <a href="https://discord.gg/Y5zKSrMETU">Join Discord</a> ·
   <a href="docs/building.md">Build from source</a> ·
+  <a href="#build-a-windows-vm-on-windows">Build the Windows VM</a> ·
   <a href="#credits">Credits</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="#license">License</a>
@@ -54,7 +55,7 @@ These features describe the source tree. The release notes list what ships in ea
 
 ## Getting started
 
-You need a development-signed Windows iOS build, an iPhone or iPad on iOS or iPadOS 26 or later with Developer Mode, and a prepared Windows 11 Arm64 virtual machine. Use the [build and provisioning guide](docs/building.md) to produce the app and VM on an Apple Silicon Mac.
+You need a development-signed Windows iOS build, an iPhone or iPad on iOS or iPadOS 26 or later with Developer Mode, and a prepared Windows 11 Arm64 virtual machine. Building the app from source requires an Apple Silicon Mac. Prepare the VM on [Windows](#build-a-windows-vm-on-windows) or [macOS](docs/building.md#on-macos). [iPhone and iPad app build guide](docs/building.md#build-the-iphone-and-ipad-app)
 
 1. **Install Windows iOS.** Use the embedded VPN build if your signing team can provision a packet tunnel. The external VPN build works with a separate installation of [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN).
 2. **Pair and enable JIT.** On version 27 or later, connect to Wi-Fi, tap **Enable JIT**, and allow Local Network access. If this device has no saved record, the app starts on-device pairing. In **Settings → Privacy & Security → Developer Mode**, tap **Pair with Windows iOS** and enter the code from the app. You can also use **Pairing Record** to import an existing record. Approve the local VPN configuration or connect LocalDevVPN, then return to Windows iOS.
@@ -67,7 +68,21 @@ Use the `Windows-iOS-<version>-SideStore.ipa` build. It packages the app without
 
 ### Where Windows comes from
 
-Supply your own Windows installer and prepare the VM on a Mac, or import a compatible VM you already have. The app ships without Windows media. The in-app downloader accepts a [manifest for a prepared VM](docs/building.md#offer-an-in-app-download), and the provisioning script expects the [Windows 11 24H2 Arm64 retail ESD](docs/building.md#prepare-a-windows-vm).
+The app ships without Windows media. Build a VM from the Windows 11 24H2 Arm64 retail ESD, import a compatible VM you already have, or download a prepared VM if you have its HTTPS manifest. [macOS VM provisioning](docs/building.md#on-macos) · [In-app download manifests](docs/building.md#offer-an-in-app-download)
+
+### Build a Windows VM on Windows
+
+On a Windows 11 x64 PC, open PowerShell at the repository root and run this command.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows_image.ps1
+```
+
+Allow at least 75 GiB of free space, an internet connection on the first run, and a few hours for ARM64 emulation on x64. The builder downloads and verifies its tools and Windows media, provisions Windows 11 Pro ARM64, and finishes the first sign-in. The build runs without administrator access.
+
+When the command finishes, copy the printed folder from `work/windows-builder/machines/` to your iPhone or iPad. Keep `code.fd`, `vars.fd`, and `windows11.hvsparse` together and select the folder through **Import Windows Folder**.
+
+[Detailed Windows build guide and manual steps](docs/windows/README.md)
 
 ## Credits
 

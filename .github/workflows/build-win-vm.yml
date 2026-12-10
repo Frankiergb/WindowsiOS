@@ -1,4 +1,4 @@
-name: Build Windows 11 Lite VM (Ubuntu Fast)
+name: Build Windows 11 Lite VM (Ubuntu QEMU)
 
 on:
   workflow_dispatch:
@@ -16,49 +16,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux build tools, wimtools, exfat & QEMU
+      - name: Install Linux tools & QEMU ARM64
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang python3 zip curl wimtools exfatprogs dosfstools mtools p7zip-full qemu-system-arm qemu-efi-aarch64
+          sudo apt-get install -y build-essential clang python3 zip curl wimtools exfatprogs dosfstools parted p7zip-full qemu-system-arm qemu-efi-aarch64
 
-      - name: Add Linux compatibility shim for TargetConditionals.h & Homebrew paths
+      - name: Build hvsparse packer tool
         run: |
-          # 1. 建立 Linux 用的 TargetConditionals.h 讓 build/winvm 順利編譯
-          mkdir -p linux_compat
-          cat << 'EOF' > linux_compat/TargetConditionals.h
-          #ifndef _TARGET_CONDITIONALS_H_
-          #define _TARGET_CONDITIONALS_H_
-          #define TARGET_OS_MAC 0
-          #define TARGET_OS_IPHONE 0
-          #define TARGET_OS_IOS 0
-          #define TARGET_OS_OSX 0
-          #endif
-          EOF
-          # 2. 在 Makefile 中加入 -Ilinux_compat 搜尋路徑
-          sed -i 's|-Icore|-Ilinux_compat -Icore|g' Makefile
-          # 3. 將腳本中硬編碼的 /opt/homebrew/bin/ 替換為 /usr/bin/
-          sed -i 's|/opt/homebrew/bin/|/usr/bin/|g' scripts/*.py
-          # 4. 編譯 build/winvm 與 build/hvsparse
-          make -j$(nproc) build/winvm build/hvsparse
+          mkdir -p build
+          # 尋找倉庫中的 hvsparse C 原始碼並編譯
+          HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
+          if [ -n "$HV_SRC" ]; then
+            clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
+          fi
 
-      - name: Prepare firmware, drivers, and ESD
+      - name: Prepare drivers and ESD
         run: |
           mkdir -p work/downloads
-          cp /usr/share/AAVMF/AAVMF_CODE.fd work/code.fd
           curl -L -o work/downloads/virtio-win.iso https://fedorapeople.org
           curl -L -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
 
-      - name: Provision and optimize Lite VM
+      - name: Provision Windows 11 ARM64 VM
         run: |
-          python3 scripts/provision_windows_arm64.py
-          if [ -f scripts/optimize_windows_lite.py ]; then
-            python3 scripts/optimize_windows_lite.py
-          fi
-          # 打包成稀疏格式大幅縮小體積（若失敗則保留 windows11.img）
-          if [ -f work/windows11_lite.img ]; then
-            ./build/hvsparse pack work/windows11_lite.img work/windows11.hvsparse || cp work/windows11_lite.img work/windows11.img
-          else
-            ./build/hvsparse pack work/windows11.img work/windows11.hvsparse || true
+          python3 scripts/provision_linux.py
+          if [ -f build/hvsparse ]; then
+            ./build/hvsparse pack work/windows11.img work/windows11.hvsparse
           fi
 
       - name: Package and split VM files (< 2GB per part)
@@ -80,4 +62,3 @@ jobs:
           files: WindowsiOS-VM.zip.part_*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

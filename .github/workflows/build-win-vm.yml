@@ -24,23 +24,16 @@ jobs:
       - name: Build hvsparse packer tool
         run: |
           mkdir -p build
-          # 尋找倉庫中的 hvsparse C 原始碼並編譯
           HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
           if [ -n "$HV_SRC" ]; then
             clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
           fi
 
-           - name: Prepare drivers and ESD
+      - name: Prepare drivers and ESD
         run: |
           mkdir -p work/downloads
-          python3 -c '
-          import urllib.request
-          url = "https://" + "fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso"
-          print("Downloading:", url)
-          urllib.request.urlretrieve(url, "work/downloads/virtio-win.iso")
-          '
+          python3 -c 'import urllib.request; urllib.request.urlretrieve("https://" + "fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso", "work/downloads/virtio-win.iso")'
           curl -fL -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
-
 
       - name: Provision Windows 11 ARM64 VM
         run: |

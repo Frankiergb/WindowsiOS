@@ -1,0 +1,52 @@
+name: Build Windows 11 Lite VM for iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      esd_url:
+        description: 'Windows 11 24H2 ARM64 Retail ESD 下載連結 (HTTPS)'
+        required: true
+        type: string
+
+jobs:
+  build-vm:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          brew install xcodegen meson ninja pkg-config libslirp llvm python3 qemu
+
+      - name: Prepare firmware and drivers
+        run: |
+          mkdir -p work/downloads
+          # 複製 QEMU 的 ARM64 UEFI 韌體作為 code.fd
+          cp /opt/homebrew/share/qemu/edk2-aarch64-code.fd work/code.fd
+          # 下載 WHQL virtio-win 驅動
+          curl -L -o work/downloads/virtio-win.iso https://fedorapeople.org
+          # 下載你輸入的 Windows 11 ARM64 ESD
+          curl -L -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
+
+      - name: Build host tools and provision Lite VM
+        run: |
+          make -j4 all
+          python3 scripts/provision_windows_arm64.py
+          python3 scripts/optimize_windows_lite.py
+          ./build/hvsparse pack work/windows11_lite.img work/windows11.hvsparse
+
+      - name: Package VM files
+        run: |
+          mkdir -p release_vm
+          cp work/code.fd work/vars.fd work/windows11.hvsparse release_vm/
+          zip -0 -r WindowsiOS-VM.zip release_vm/
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vm-build-${{ github.run_number }}
+          files: WindowsiOS-VM.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

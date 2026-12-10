@@ -1,4 +1,4 @@
-name: Build Windows 11 Lite VM (Ubuntu QEMU)
+name: Build Windows 11 Lite VM (Native ARM64 Fast)
 
 on:
   workflow_dispatch:
@@ -10,13 +10,13 @@ on:
 
 jobs:
   build-vm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux tools & QEMU ARM64
+      - name: Install ARM64 Linux tools & QEMU KVM
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential clang python3 zip curl wimtools exfatprogs dosfstools parted p7zip-full qemu-system-arm qemu-efi-aarch64
@@ -35,11 +35,12 @@ jobs:
           python3 -c 'import urllib.request; urllib.request.urlretrieve("https://" + "fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso", "work/downloads/virtio-win.iso")'
           curl -fL -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
 
-      - name: Provision Windows 11 ARM64 VM
+      - name: Provision Windows 11 ARM64 VM (Native Speed)
         run: |
           python3 scripts/provision_linux.py
           if [ -f build/hvsparse ]; then
             ./build/hvsparse pack work/windows11.img work/windows11.hvsparse
+            rm -f work/windows11.img
           fi
 
       - name: Package and split VM files (< 2GB per part)
@@ -51,6 +52,7 @@ jobs:
           else
             cp work/windows11.img release_vm/
           fi
+          rm -rf work/
           zip -1 -r WindowsiOS-VM.zip release_vm/
           split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
 

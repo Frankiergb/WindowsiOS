@@ -23,8 +23,7 @@ def run(cmd, **kwargs):
 
 def extract_netkvm():
     netkvm_dir = WORK / "netkvm"
-    if netkvm_dir.exists():
-        return
+    shutil.rmtree(netkvm_dir, ignore_errors=True)
     netkvm_dir.mkdir(parents=True, exist_ok=True)
     iso = WORK / "downloads" / "virtio-win.iso"
     run(["7z", "x", str(iso), "NetKVM/w11/ARM64/*", f"-o{WORK / 'virtio_tmp'}", "-y"])
@@ -35,8 +34,7 @@ def extract_netkvm():
 
 def make_custom_boot_wim(dest_boot_wim: Path):
     dest_boot_wim.parent.mkdir(parents=True, exist_ok=True)
-    if dest_boot_wim.exists():
-        dest_boot_wim.unlink()
+    dest_boot_wim.unlink(missing_ok=True)
     run(["wimlib-imagex", "export", ESD, "2", dest_boot_wim, "--compress=LZX", "--boot"])
     snet = WORK / "startnet.cmd"
     unat = WORK / "unattend_panther.xml"
@@ -62,7 +60,9 @@ def build_two_partition_installer():
     run(["parted", "-s", str(INST_IMG), "set", "1", "esp", "on"])
     run(["parted", "-s", str(INST_IMG), "mkpart", "WINWIM", "ntfs", "901MiB", "100%"])
 
-    loop_dev = subprocess.check_output(["sudo", "losetup", "--find", "--show", "--partscan", str(INST_IMG)], text=True).strip()
+    loop_dev = subprocess.check_output(
+        ["sudo", "losetup", "--find", "--show", "--partscan", str(INST_IMG)], text=True
+    ).strip()
     pe_mnt = WORK / "mnt_winpe"
     wim_mnt = WORK / "mnt_winwim"
     pe_mnt.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,7 @@ def build_two_partition_installer():
 
 def run_qemu_phase(phase_name: str, extra_drives: list[str], max_minutes: int):
     log_file = WORK / f"prov_{phase_name}.log"
-    use_kvm = os.path.exists("/dev/kvm")
+    use_kvm = os.path.exists("/dev/kvm") and os.access("/dev/kvm", os.R_OK | os.W_OK)
     accel_args = ["-enable-kvm", "-cpu", "host"] if use_kvm else ["-cpu", "max,pauth-impdef=on"]
     print(f"\n=== Starting {phase_name} (Native ARM64, KVM={use_kvm}) ===", flush=True)
 
@@ -107,19 +107,20 @@ def run_qemu_phase(phase_name: str, extra_drives: list[str], max_minutes: int):
     t0 = time.time()
     with open(log_file, "wb") as lf:
         proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT)
-        next_log = 10
+        next_log = 15
         while proc.poll() is None:
             elapsed = time.time() - t0
             if elapsed >= next_log:
                 st = subprocess.check_output(["du", "-sh", str(WIN_IMG)], text=True).split()[0]
                 print(f"[{phase_name} +{int(elapsed)}s] running (windows11.img={st})", flush=True)
-                next_log += 15
+                next_log += 20
             if elapsed > max_minutes * 60:
                 subprocess.run(["sudo", "kill", "-9", str(proc.pid)], check=False)
                 raise TimeoutError(f"{phase_name} exceeded {max_minutes} minutes")
             time.sleep(1)
         if proc.returncode != 0:
-            raise RuntimeError(f"{phase_name} exited with code {proc.returncode}; check {log_file}")
+            print(log_file.read_text(errors="replace")[-2000:], flush=True)
+            raise RuntimeError(f"{phase_name} exited with code {proc.returncode}")
     print(f"=== {phase_name} finished cleanly in {int(time.time() - t0)}s! ===", flush=True)
 
 def main():
@@ -127,7 +128,6 @@ def main():
     extract_netkvm()
     build_two_partition_installer()
 
-    # 清理不再需要的 ESD 與驅動 ISO，防止硬碟空間不足
     ESD.unlink(missing_ok=True)
     (WORK / "downloads" / "virtio-win.iso").unlink(missing_ok=True)
 
@@ -140,21 +140,22 @@ def main():
     with open(WIN_IMG, "wb") as f:
         f.truncate(32 * 1024 * 1024 * 1024)
 
-    # Phase 1: 掛載安裝碟進入 WinPE 執行 DISM + BCDBOOT 後自動關機
-    # 注意：用 virtio-blk-pci 掛載安裝碟確保 UEFI 100% 自動從安裝碟開機
+    # Phase 1: 改用原生 NVMe 掛載安裝碟並設 bootindex=1，WinPE 原生驅動 100% 識別 WINWIM 分區
     run_qemu_phase(
         "phase1_dism",
-        ["-device", "virtio-blk-pci,drive=disk1,bootindex=1", "-drive", f"id=disk1,if=none,format=raw,file={INST_IMG}"],
-        max_minutes=30,
+        [
+            "-device", "nvme,drive=disk1,serial=instdisk1,bootindex=1",
+            "-drive", f"id=disk1,if=none,format=raw,file={INST_IMG}",
+        ],
+        max_minutes=60,
     )
 
-    # Phase 1 完成後立刻刪除安裝碟釋放 6.4GB 空間
     INST_IMG.unlink(missing_ok=True)
 
-    # Phase 2: 啟動已安裝的 Windows 跑完 OOBE 自動登入與裝驅動後自動關機
-    run_qemu_phase("phase2_oobe", [], max_minutes=40)
+    # Phase 2: 啟動已安裝的 Windows 跑完 OOBE 自動設定
+    run_qemu_phase("phase2_oobe", [], max_minutes=90)
     run(["sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(WORK)])
-    print("SUCCESS: Windows 11 Pro ARM64 provisioned at native speed!", flush=True)
+    print("SUCCESS: Windows 11 Pro ARM64 provisioned cleanly!", flush=True)
 
 if __name__ == "__main__":
     main()

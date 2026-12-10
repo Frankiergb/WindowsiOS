@@ -19,7 +19,7 @@ jobs:
       - name: Install Linux build tools & QEMU ARM64
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang meson ninja-build pkg-config libslirp-dev qemu-system-arm qemu-efi-aarch64 python3 zip curl
+          sudo apt-get install -y build-essential clang python3 zip curl qemu-system-arm qemu-efi-aarch64
 
       - name: Prepare firmware, drivers, and ESD
         run: |
@@ -28,18 +28,27 @@ jobs:
           curl -L -o work/downloads/virtio-win.iso https://fedorapeople.org
           curl -L -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
 
-      - name: Build host tools and provision Lite VM
+      - name: Provision and optimize Lite VM
         run: |
-          make -j$(nproc) all
           python3 scripts/provision_windows_arm64.py
           python3 scripts/optimize_windows_lite.py
-          ./build/hvsparse pack work/windows11_lite.img work/windows11.hvsparse
+          # 嘗試單獨編譯 hvsparse；若依賴 macOS 標頭檔則直接保留標準 .img 格式
+          if make build/hvsparse; then
+            ./build/hvsparse pack work/windows11_lite.img work/windows11.hvsparse
+          else
+            cp work/windows11_lite.img work/windows11.img
+          fi
 
       - name: Package and split VM files (< 2GB per part)
         run: |
           mkdir -p release_vm
-          cp work/code.fd work/vars.fd work/windows11.hvsparse release_vm/
-          zip -0 -r WindowsiOS-VM.zip release_vm/
+          cp work/code.fd work/vars.fd release_vm/
+          if [ -f work/windows11.hvsparse ]; then
+            cp work/windows11.hvsparse release_vm/
+          else
+            cp work/windows11.img release_vm/
+          fi
+          zip -1 -r WindowsiOS-VM.zip release_vm/
           split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
 
       - name: Upload split files to GitHub Release

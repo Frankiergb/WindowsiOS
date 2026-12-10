@@ -1,4 +1,4 @@
-name: Build Windows 11 Lite VM for iOS
+name: Build Windows 11 Lite VM (Ubuntu Fast)
 
 on:
   workflow_dispatch:
@@ -10,43 +10,42 @@ on:
 
 jobs:
   build-vm:
-    runs-on: macos-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install Linux build tools & QEMU ARM64
         run: |
-          brew install xcodegen meson ninja pkg-config libslirp llvm python3 qemu
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang meson ninja-build pkg-config libslirp-dev qemu-system-arm qemu-efi-aarch64 python3 zip curl
 
-      - name: Prepare firmware and drivers
+      - name: Prepare firmware, drivers, and ESD
         run: |
           mkdir -p work/downloads
-          # 複製 QEMU 的 ARM64 UEFI 韌體作為 code.fd
-          cp /opt/homebrew/share/qemu/edk2-aarch64-code.fd work/code.fd
-          # 下載 WHQL virtio-win 驅動
+          cp /usr/share/AAVMF/AAVMF_CODE.fd work/code.fd
           curl -L -o work/downloads/virtio-win.iso https://fedorapeople.org
-          # 下載你輸入的 Windows 11 ARM64 ESD
           curl -L -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
 
       - name: Build host tools and provision Lite VM
         run: |
-          make -j4 all
+          make -j$(nproc) all
           python3 scripts/provision_windows_arm64.py
           python3 scripts/optimize_windows_lite.py
           ./build/hvsparse pack work/windows11_lite.img work/windows11.hvsparse
 
-      - name: Package VM files
+      - name: Package and split VM files (< 2GB per part)
         run: |
           mkdir -p release_vm
           cp work/code.fd work/vars.fd work/windows11.hvsparse release_vm/
           zip -0 -r WindowsiOS-VM.zip release_vm/
+          split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
 
-      - name: Upload to GitHub Release
+      - name: Upload split files to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: vm-build-${{ github.run_number }}
-          files: WindowsiOS-VM.zip
+          files: WindowsiOS-VM.zip.part_*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

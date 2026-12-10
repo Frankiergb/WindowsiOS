@@ -62,7 +62,7 @@ def build_two_partition_installer():
     run(["parted", "-s", str(INST_IMG), "mklabel", "gpt"])
     run(["parted", "-s", str(INST_IMG), "mkpart", "WINPE", "fat32", "1MiB", "901MiB"])
     run(["parted", "-s", str(INST_IMG), "set", "1", "esp", "on"])
-    run(["parted", "-s", str(INST_IMG), "mkpart", "WINWIM", "exfat", "901MiB", "100%"])
+    run(["parted", "-s", str(INST_IMG), "mkpart", "WINWIM", "ntfs", "901MiB", "100%"])
 
     loop_dev = subprocess.check_output(["sudo", "losetup", "--find", "--show", "--partscan", str(INST_IMG)], text=True).strip()
     pe_mnt = WORK / "mnt_winpe"

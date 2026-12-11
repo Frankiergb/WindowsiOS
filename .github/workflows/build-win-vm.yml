@@ -1,65 +1,67 @@
-name: Build Windows 11 Lite VM (Native ARM64 Fast)
+name: Convert Pre-installed ARM64 VM (5 Mins)
 
 on:
   workflow_dispatch:
     inputs:
-      esd_url:
-        description: 'Windows 11 24H2 ARM64 Retail ESD 下載連結 (HTTPS)'
+      vm_disk_url:
+        description: 'Windows 11 / Tiny11 ARM64 預裝映像直連網址 (.vhdx / .qcow2 / .zip)'
         required: true
         type: string
 
 jobs:
-  build-vm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+  convert-vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ARM64 Linux tools & QEMU KVM
+      - name: Install QEMU tools, p7zip & build hvsparse
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang python3 zip curl wimtools exfatprogs dosfstools parted p7zip-full qemu-system-arm qemu-efi-aarch64
-
-      - name: Build hvsparse packer tool
-        run: |
+          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl
           mkdir -p build
           HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
           if [ -n "$HV_SRC" ]; then
             clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
           fi
 
-      - name: Prepare drivers and ESD
+      - name: Download, extract & convert to windows11.img
         run: |
-          mkdir -p work/downloads
-          python3 -c 'import urllib.request; urllib.request.urlretrieve("https://" + "fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso", "work/downloads/virtio-win.iso")'
-          curl -fL -o work/downloads/Win11_24H2_ARM64_en-us.esd "${{ github.event.inputs.esd_url }}"
+          mkdir -p work release_vm
+          cp /usr/share/AAVMF/AAVMF_CODE.fd release_vm/code.fd
+          cp /usr/share/AAVMF/AAVMF_VARS.fd release_vm/vars.fd
+          truncate -s 64M release_vm/code.fd release_vm/vars.fd
 
-      - name: Provision Windows 11 ARM64 VM (Native Speed)
-        run: |
-          python3 scripts/provision_linux.py
-          if [ -f build/hvsparse ]; then
-            ./build/hvsparse pack work/windows11.img work/windows11.hvsparse
-            rm -f work/windows11.img
-          fi
+          curl -fL --retry 3 -o work/raw_download "${{ github.event.inputs.vm_disk_url }}"
 
-      - name: Package and split VM files (< 2GB per part)
-        run: |
-          mkdir -p release_vm
-          cp work/code.fd work/vars.fd release_vm/
-          if [ -f work/windows11.hvsparse ]; then
-            cp work/windows11.hvsparse release_vm/
+          if file work/raw_download | grep -qiE 'zip|7-zip|archive'; then
+            7z x work/raw_download -owork/extracted -y
+            rm -f work/raw_download
+            DISK_FILE=$(find work/extracted -type f \( -iname "*.vhdx" -o -iname "*.qcow2" -o -iname "*.vmdk" -o -iname "*.img" \) -printf "%s %p\n" | sort -nr | head -n 1 | cut -d' ' -f2-)
           else
-            cp work/windows11.img release_vm/
+            DISK_FILE="work/raw_download"
           fi
-          rm -rf work/
-          zip -1 -r WindowsiOS-VM.zip release_vm/
-          split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
 
-      - name: Upload split files to GitHub Release
+          echo "Converting disk: $DISK_FILE"
+          qemu-img convert -O raw "$DISK_FILE" work/windows11.img
+          rm -rf work/extracted work/raw_download
+
+          if [ -f build/hvsparse ] && ./build/hvsparse pack work/windows11.img release_vm/windows11.hvsparse; then
+            rm -f work/windows11.img
+          else
+            mv work/windows11.img release_vm/windows11.img
+          fi
+
+          zip -1 -r WindowsiOS-VM.zip release_vm/
+          rm -rf release_vm/
+          split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
+          ls -lh WindowsiOS-VM.zip.part_*
+
+      - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vm-build-${{ github.run_number }}
+          tag_name: vm-prebuilt-${{ github.run_number }}
           files: WindowsiOS-VM.zip.part_*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

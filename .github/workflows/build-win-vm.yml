@@ -1,91 +1,62 @@
-name: Convert Pre-installed ARM64 VM (Fix 0x7B NVMe)
+name: Fast Repack Existing Release to 3.5GB hvsparse
 
 on:
   workflow_dispatch:
     inputs:
-      vm_disk_url:
-        description: 'Windows 11 / Tiny11 ARM64 預裝映像直連網址 (.vhdx / .qcow2 / .zip)'
+      part_aa_url:
+        description: 'https://github.com/Frankiergb/WindowsiOS/releases/download/vm-fixed0x7b-16/WindowsiOS-VM.zip.part_aa'
         required: true
         type: string
 
 jobs:
-  convert-vm:
+  repack-hvsparse:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install QEMU tools, hivex & build hvsparse
+      - name: Compile hvsparse tool
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl parted ntfs-3g libhivex-bin libwin-hivex-perl
+          sudo apt-get install -y clang unzip zip curl
           mkdir -p build
-          HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
-          [ -n "$HV_SRC" ] && clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
+          HV_SRCS=$(find . -name "*hvsparse*.c" -o -name "*sparse*.c")
+          echo "Compiling: $HV_SRCS"
+          clang -std=c11 -O2 -Icore -Ihost -Itools $HV_SRCS -o build/hvsparse
 
-      - name: Download, convert & patch NVMe boot driver (Fix 0x7B)
+      - name: Download from own GitHub Release (5 secs) & pack hvsparse
         run: |
           mkdir -p work release_vm
-          cp /usr/share/AAVMF/AAVMF_CODE.fd release_vm/code.fd
-          cp /usr/share/AAVMF/AAVMF_VARS.fd release_vm/vars.fd
-          truncate -s 64M release_vm/code.fd release_vm/vars.fd
+          BASE_URL="${{ github.event.inputs.part_aa_url }}"
+          PREFIX="${BASE_URL%part_aa}"
 
-          curl -fL --retry 3 -o work/raw_download "${{ github.event.inputs.vm_disk_url }}"
-
-          if file work/raw_download | grep -qiE 'zip|7-zip|archive'; then
-            7z x work/raw_download -owork/extracted -y
-            rm -f work/raw_download
-            DISK_FILE=$(find work/extracted -type f \( -iname "*.vhdx" -o -iname "*.qcow2" -o -iname "*.vmdk" -o -iname "*.img" \) -printf "%s %p\n" | sort -nr | head -n 1 | cut -d' ' -f2-)
-          else
-            DISK_FILE="work/raw_download"
-          fi
-
-          qemu-img convert -O raw "$DISK_FILE" work/windows11.img
-          rm -rf work/extracted work/raw_download
-
-          # 掛載 Windows 系統分割區，離線啟用 stornvme 開機驅動以徹底解決 0x7B 藍屏
-          LOOP_DEV=$(sudo losetup --find --show --partscan work/windows11.img)
-          mkdir -p work/win_mnt
-          for PART in ${LOOP_DEV}p*; do
-            if sudo mount -t ntfs-3g -o remove_hiberfile "$PART" work/win_mnt 2>/dev/null; then
-              if [ -f work/win_mnt/Windows/System32/config/SYSTEM ]; then
-                echo "Found Windows partition on $PART, patching stornvme..."
-                cat << 'EOF' > work/fix_nvme.reg
-          Windows Registry Editor Version 5.00
-
-          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\stornvme]
-          "Start"=dword:00000000
-
-          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\stornvme\StartOverride]
-          "0"=dword:00000000
-
-          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Control\BitLocker]
-          "PreventDeviceEncryption"=dword:00000001
-          EOF
-                sudo hivexregedit --merge --prefix='HKEY_LOCAL_MACHINE\SYSTEM' work/win_mnt/Windows/System32/config/SYSTEM work/fix_nvme.reg
-                echo "Registry patched successfully!"
-              fi
-              sudo umount work/win_mnt
-            fi
+          for SUFFIX in part_aa part_ab part_ac part_ad; do
+            echo "Fetching ${PREFIX}${SUFFIX}..."
+            curl -fL -O "${PREFIX}${SUFFIX}" || break
           done
-          sudo losetup -d "$LOOP_DEV"
 
-          if [ -f build/hvsparse ] && ./build/hvsparse pack work/windows11.img release_vm/windows11.hvsparse; then
-            rm -f work/windows11.img
-          else
-            mv work/windows11.img release_vm/windows11.img
-          fi
+          cat WindowsiOS-VM.zip.part_* > work/combined.zip
+          rm -f WindowsiOS-VM.zip.part_*
 
-          zip -1 -r WindowsiOS-VM.zip release_vm/
+          unzip work/combined.zip -d work/unzipped
+          rm -f work/combined.zip
+
+          cp work/unzipped/release_vm/code.fd work/unzipped/release_vm/vars.fd release_vm/
+          # 轉成僅約 3.5GB 的 windows11.hvsparse
+          ./build/hvsparse pack work/unzipped/release_vm/windows11.img release_vm/windows11.hvsparse
+          rm -rf work/
+          ls -lh release_vm/
+
+          zip -0 -r WindowsiOS-LiteVM.zip release_vm/
           rm -rf release_vm/
-          split -b 1900m WindowsiOS-VM.zip WindowsiOS-VM.zip.part_
-          ls -lh WindowsiOS-VM.zip.part_*
+          split -b 1900m WindowsiOS-LiteVM.zip WindowsiOS-LiteVM.zip.part_
+          ls -lh WindowsiOS-LiteVM.zip.part_*
 
-      - name: Upload to GitHub Release
+      - name: Upload 3.5GB hvsparse to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vm-fixed0x7b-${{ github.run_number }}
-          files: WindowsiOS-VM.zip.part_*
+          tag_name: vm-lite-hvsparse-${{ github.run_number }}
+          files: WindowsiOS-LiteVM.zip.part_*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

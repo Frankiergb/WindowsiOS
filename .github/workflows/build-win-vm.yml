@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       part_aa_url:
-        description: 'https://github.com/Frankiergb/WindowsiOS/releases/download/vm-fixed0x7b-16/WindowsiOS-VM.zip.part_aa'
+        description: '貼上你現有 Release 中 part_aa 的下載連結'
         required: true
         type: string
 
@@ -21,9 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang unzip zip curl
           mkdir -p build
-          HV_SRCS=$(find . -name "*hvsparse*.c" -o -name "*sparse*.c")
-          echo "Compiling: $HV_SRCS"
-          clang -std=c11 -O2 -Icore -Ihost -Itools $HV_SRCS -o build/hvsparse
+          clang -std=c11 -D_GNU_SOURCE -include unistd.h -O2 -Icore -Ihost -Itools tools/hvsparse_main.c host/hvsparse.c -o build/hvsparse
 
       - name: Download from own GitHub Release (5 secs) & pack hvsparse
         run: |
@@ -43,7 +41,6 @@ jobs:
           rm -f work/combined.zip
 
           cp work/unzipped/release_vm/code.fd work/unzipped/release_vm/vars.fd release_vm/
-          # 轉成僅約 3.5GB 的 windows11.hvsparse
           ./build/hvsparse pack work/unzipped/release_vm/windows11.img release_vm/windows11.hvsparse
           rm -rf work/
           ls -lh release_vm/

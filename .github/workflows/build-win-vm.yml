@@ -19,7 +19,7 @@ jobs:
       - name: Install QEMU tools, hivex & build hvsparse
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl parted ntfs-3g libhivex-bin
+          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl parted ntfs-3g libhivex-bin libwin-hivex-perl
           mkdir -p build
           HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
           [ -n "$HV_SRC" ] && clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
@@ -64,6 +64,7 @@ jobs:
           "PreventDeviceEncryption"=dword:00000001
           EOF
                 sudo hivexregedit --merge --prefix='HKEY_LOCAL_MACHINE\SYSTEM' work/win_mnt/Windows/System32/config/SYSTEM work/fix_nvme.reg
+                echo "Registry patched successfully!"
               fi
               sudo umount work/win_mnt
             fi

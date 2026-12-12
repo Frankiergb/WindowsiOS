@@ -1,4 +1,4 @@
-name: Convert Pre-installed ARM64 VM (5 Mins)
+name: Convert Pre-installed ARM64 VM (Fix 0x7B NVMe)
 
 on:
   workflow_dispatch:
@@ -16,17 +16,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install QEMU tools, p7zip & build hvsparse
+      - name: Install QEMU tools, hivex & build hvsparse
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl
+          sudo apt-get install -y clang qemu-utils qemu-efi-aarch64 p7zip-full zip curl parted ntfs-3g libhivex-bin
           mkdir -p build
           HV_SRC=$(find . -name "*hvsparse*.c" | head -n 1)
-          if [ -n "$HV_SRC" ]; then
-            clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
-          fi
+          [ -n "$HV_SRC" ] && clang -std=c11 -O2 "$HV_SRC" -o build/hvsparse || true
 
-      - name: Download, extract & convert to windows11.img
+      - name: Download, convert & patch NVMe boot driver (Fix 0x7B)
         run: |
           mkdir -p work release_vm
           cp /usr/share/AAVMF/AAVMF_CODE.fd release_vm/code.fd
@@ -43,9 +41,34 @@ jobs:
             DISK_FILE="work/raw_download"
           fi
 
-          echo "Converting disk: $DISK_FILE"
           qemu-img convert -O raw "$DISK_FILE" work/windows11.img
           rm -rf work/extracted work/raw_download
+
+          # 掛載 Windows 系統分割區，離線啟用 stornvme 開機驅動以徹底解決 0x7B 藍屏
+          LOOP_DEV=$(sudo losetup --find --show --partscan work/windows11.img)
+          mkdir -p work/win_mnt
+          for PART in ${LOOP_DEV}p*; do
+            if sudo mount -t ntfs-3g -o remove_hiberfile "$PART" work/win_mnt 2>/dev/null; then
+              if [ -f work/win_mnt/Windows/System32/config/SYSTEM ]; then
+                echo "Found Windows partition on $PART, patching stornvme..."
+                cat << 'EOF' > work/fix_nvme.reg
+          Windows Registry Editor Version 5.00
+
+          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\stornvme]
+          "Start"=dword:00000000
+
+          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Services\stornvme\StartOverride]
+          "0"=dword:00000000
+
+          [HKEY_LOCAL_MACHINE\SYSTEM\ControlSet001\Control\BitLocker]
+          "PreventDeviceEncryption"=dword:00000001
+          EOF
+                sudo hivexregedit --merge --prefix='HKEY_LOCAL_MACHINE\SYSTEM' work/win_mnt/Windows/System32/config/SYSTEM work/fix_nvme.reg
+              fi
+              sudo umount work/win_mnt
+            fi
+          done
+          sudo losetup -d "$LOOP_DEV"
 
           if [ -f build/hvsparse ] && ./build/hvsparse pack work/windows11.img release_vm/windows11.hvsparse; then
             rm -f work/windows11.img
@@ -61,7 +84,7 @@ jobs:
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vm-prebuilt-${{ github.run_number }}
+          tag_name: vm-fixed0x7b-${{ github.run_number }}
           files: WindowsiOS-VM.zip.part_*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -19,11 +19,11 @@ jobs:
       - name: Compile hvsparse tool
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang unzip zip curl
+          sudo apt-get install -y clang unzip zip curl util-linux
           mkdir -p build
           clang -std=c11 -D_GNU_SOURCE -include unistd.h -O2 -Icore -Ihost -Itools tools/hvsparse_main.c host/hvsparse.c -o build/hvsparse
 
-      - name: Download from own GitHub Release (5 secs) & pack hvsparse
+      - name: Download from own GitHub Release & pack true 3.5GB hvsparse
         run: |
           mkdir -p work release_vm
           BASE_URL="${{ github.event.inputs.part_aa_url }}"
@@ -39,6 +39,9 @@ jobs:
 
           unzip work/combined.zip -d work/unzipped
           rm -f work/combined.zip
+
+          # 關鍵一步：用 fallocate -d 把全零區塊還原為稀疏空洞，讓 hvsparse 真正跳過空白！
+          fallocate -d work/unzipped/release_vm/windows11.img
 
           cp work/unzipped/release_vm/code.fd work/unzipped/release_vm/vars.fd release_vm/
           ./build/hvsparse pack work/unzipped/release_vm/windows11.img release_vm/windows11.hvsparse
